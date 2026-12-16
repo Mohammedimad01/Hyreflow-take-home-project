@@ -1,0 +1,54 @@
+# Decisions log
+
+Each non-obvious decision, the alternatives considered, and why this one was chosen.
+Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
+
+## Stage 1: profiling
+
+### D01. Commit `raw/` to the repo unchanged
+- **Chosen:** `raw/` lives in the repo exactly as delivered (verified byte-identical to the zip). Nothing writes to it.
+- **Alternatives:** a download step; Git LFS.
+- **Why:** the brief says one command rebuilds everything *from `raw/`*. Making the reviewer fetch data first adds a step that can fail. Total size is 76 MB with no file above 3 MB, well within GitHub limits, so LFS adds setup for no benefit.
+
+### D02. Profile in Python/pandas; fix in SQL
+- **Chosen:** `profiling/profile_raw.py` reads the raw files directly and *generates* `docs/PROFILE_REPORT.md` and `docs/DATA_PROBLEMS.md`. The fixes themselves will live in dbt staging models.
+- **Alternatives:** profile in SQL after loading; write the problems table by hand.
+- **Why:** profiling has to happen before the database design is decided. Generating the table from code means every count in it is reproducible, which satisfies the rule that every number must come from code. The SQL fixes will be checked against these counts with dbt tests, so the two implementations cross-check each other.
+
+### D03. Zone-less timestamps are UTC
+- **Chosen:** `2026-09-25 18:04:05` (20 plan-history rows, P05) is read as UTC.
+- **Why:** DATA.md states "Timestamps are UTC unless they carry an offset". Consistent with this, the zone-less plan-history rows line up with workspace `created_at` to within the dropped milliseconds.
+
+### D04. The free-repeat rule is anchored on `created_at` of the last executed run
+- **Chosen:** walk each (workspace, fingerprint) in `created_at` order. A run within 15 minutes of the *anchor* is a free repeat. Otherwise it is executed and becomes the new anchor. Free repeats never move the anchor.
+- **Alternatives:** anchor on `started_at` or `finished_at` of the previous run; compare with the immediately previous run, which lets free repeats restart the window.
+- **Why:** DATA.md defines the rule ("within 15 minutes of the last time we actually ran it… free repeats don't restart the 15 minutes"). The `created_at` anchor reproduces the 1,288 runs that have zero provider calls and no ledger entries **exactly** (1,288/1,288, no false positives). Anchoring on started_at or finished_at gets ~140 wrong in each direction. No repeat lands exactly on 900 s, so `<` vs `<=` makes no difference.
+
+### D05. Duplicate provider-call lines are deduplicated on `call_id`
+- **Chosen:** keep one row per `call_id` (P15, 2,159 duplicate lines).
+- **Alternatives:** treat them as real repeated calls.
+- **Why:** every duplicate is byte-identical and on the adjacent line of the same file, and no `call_id` has conflicting content. The credit ledger independently confirms it: ledger `charge` equals the sum of call credits for 6,332 of 6,364 runs after dedup, but only 5,670 if duplicates are kept.
+
+### D06. Empty `byok` is inferred from behaviour, not defaulted
+- **Chosen:** the 5 workspaces with blank `byok` (P02) are `false`, because all their provider calls use `managed` keys and they have credit-ledger entries.
+- **Alternatives:** default to false silently; treat as unknown and exclude.
+- **Why:** the data answers the question, so there is no need to guess. A dbt test will assert that `byok` agrees with call `key_type` for every workspace, so this stays checked if data changes.
+
+### D07. AED ad spend is converted at the fixed peg 3.6725
+- **Chosen:** LinkedIn spend from Jun to Sep is in AED (P31). Convert at 3.6725 AED per USD.
+- **Alternatives:** daily FX rates from an API.
+- **Why:** the UAE dirham has been pegged to the USD at 3.6725 since 1997, so a constant rate is exact, not an approximation. It also keeps the build offline and deterministic. The data agrees: median LinkedIn CPC in AED ÷ median CPC in USD = 3.68.
+
+### D08. A workspace's plan comes from billing, not `workspaces.plan`
+- **Chosen (proposed):** a workspace is on a paid plan while it has an active subscription, otherwise free.
+- **Why:** `workspaces.plan` and plan history are never updated on cancellation (P03). 16 customers who cancelled still show a paid plan. Billing is the system of record for what someone pays.
+
+### D09. Internal workspaces are an explicit list, not a regex
+- **Chosen (proposed):** a small dbt seed `internal_workspaces.csv` (ws_015 Sales Demo Workspace, ws_022 zz_test_do_not_use, ws_030 Internal QA), each with a reason.
+- **Alternatives:** match names on `test|demo|internal` at build time.
+- **Why:** a regex would silently include a real customer called "Demo Recruiting Ltd". An explicit list is reviewable. Evidence for all three: name, identical creation timestamp `2026-05-04 00:00:00.000`, `scale` plan with no subscription or invoice. They stay in quota usage, because their calls burn real quota (15,613 quota-counting calls).
+
+### D10. Name + company is not a safe primary match key (decision on the fallback deferred to Stage 4)
+- **Evidence:** 93 name+company keys contain records with two *different* LinkedIn slugs, i.e. provably different people (e.g. two Aisha Fischers at Cedarline). CRM has `ahmed.koch@` and `ahmed.koch2@` at the same company.
+- **But:** CRM has no LinkedIn and scraped has no email, so they can only meet through a vendor record or by name. 111 CRM-only/scraped-only pairs have a *unique* name+company. Their city agrees 85.6% and title 87.4% of the time, the same as known true matches (86.9% / 83.9%) and far above same-name people at different companies (34% / 30%).
+- **To decide in Stage 4:** whether to add a guarded fallback (unique name+company, no conflicting email or slug, city does not contradict).
