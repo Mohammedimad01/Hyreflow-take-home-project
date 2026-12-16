@@ -1,0 +1,45 @@
+version: 2
+
+models:
+  - name: int_workspaces
+    description: One row per workspace, with byok resolved (P02) and internal workspaces flagged (P04).
+    columns:
+      - name: workspace_id
+        data_tests: [unique, not_null]
+      - name: is_byok
+        data_tests: [not_null]
+      - name: is_internal
+        data_tests: [not_null]
+
+  - name: int_run_free_repeats
+    description: One row per run. is_free_repeat per the 15-minute rule in DATA.md (P10).
+    columns:
+      - name: run_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships: {arguments: {to: ref('stg_enrich_runs'), field: run_id}}
+      - name: served_from_run_id
+        data_tests:
+          - relationships: {arguments: {to: ref('stg_enrich_runs'), field: run_id}}
+
+  - name: int_run_credits
+    description: >
+      One row per run. Ledger totals reconciled with the credits of the run's provider calls:
+      open reservations (P18), over-charges (P19), refunds (P20).
+    columns:
+      - name: run_id
+        data_tests: [unique, not_null]
+      - name: credits_due
+        description: Credits the customer should pay = min(ledger charge, credits earned by the calls).
+      - name: credits_overcharged
+        data_tests:
+          - expression_is_true: {arguments: {expression: "credits_overcharged >= 0"}}
+      - name: credits_net
+        description: Credits recognised as revenue = min(charged - refunded, credits earned by the calls).
+        data_tests:
+          - expression_is_true: {arguments: {expression: "credits_net >= 0"}}
+      - name: credits_owed_back
+        description: Over-charged credits not yet returned by a refund.
+        data_tests:
+          - expression_is_true: {arguments: {expression: "credits_owed_back between 0 and credits_overcharged"}}

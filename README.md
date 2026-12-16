@@ -21,6 +21,8 @@ schema verbatim, runs `dbt build` (all models and tests) and draws the charts. R
 gives the same result: `make fingerprint` prints a row count and checksum for every table, so two
 runs can be compared.
 
+Check that the SQL fixes and the profiler agree on every data-problem count: `make check-problems`.
+
 Connect to the database: `make psql`, or any client on `localhost:5433` (user / password `hyreflow`,
 database `analytics`).
 
@@ -32,6 +34,7 @@ database `analytics`).
 | `pipeline/load_raw.py` | loads every raw file as text into the `raw` schema |
 | `pipeline/flow.py` | Prefect flow: reset schemas → load raw → dbt build → charts |
 | `dbt/` | dbt project: staging → intermediate → marts (+ audit) |
+| `dbt/seeds/` | reviewed mapping tables (cities, titles, UTM channels, FX, internal workspaces) |
 | `profiling/profile_raw.py` | Stage 1 profiler; `make profile` regenerates the two reports below |
 | `docs/PROFILE_REPORT.md` | profile of every raw file |
 | `docs/DATA_PROBLEMS.md` | every data problem found, rows affected, proposed fix |

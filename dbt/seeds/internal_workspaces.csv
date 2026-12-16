@@ -1,0 +1,4 @@
+workspace_id,reason
+ws_015,"Name 'Sales Demo Workspace'; created 2026-05-04 00:00:00.000 like the other two; scale plan with no subscription or invoice"
+ws_022,"Name 'zz_test_do_not_use'; created 2026-05-04 00:00:00.000; scale plan with no subscription or invoice"
+ws_030,"Name 'Internal QA'; created 2026-05-04 00:00:00.000; scale plan with no subscription or invoice"

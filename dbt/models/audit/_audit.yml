@@ -6,3 +6,9 @@ models:
     columns:
       - name: source_file
         data_tests: [unique, not_null]
+
+  - name: audit_data_problems
+    description: One row per problem in docs/DATA_PROBLEMS.md, rows affected computed in SQL, and where it is fixed.
+    columns:
+      - name: problem_id
+        data_tests: [unique, not_null]

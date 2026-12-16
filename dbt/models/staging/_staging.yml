@@ -1,0 +1,335 @@
+version: 2
+
+# One staging model per raw source (vendor_people also has an email bridge).
+# Staging = rename, cast, normalise, fix. No joins between sources except the
+# reviewed mapping seeds. P-numbers refer to docs/DATA_PROBLEMS.md.
+
+models:
+  - name: stg_workspaces
+    description: One row per workspace. byok parsed (P01), blank byok left null for int_workspaces (P02).
+    columns:
+      - name: workspace_id
+        data_tests: [unique, not_null]
+      - name: plan_label
+        description: "'Current plan' from workspaces.csv. Stale after cancellation (P03): a label, not billing truth."
+        data_tests:
+          - accepted_values: {arguments: {values: [free, starter, growth, scale]}}
+      - name: byok
+        description: Null only where the raw value is blank (5 workspaces).
+        data_tests:
+          - not_null: {config: {where: "byok_raw <> ''"}}
+      - name: created_at
+        data_tests: [not_null]
+
+  - name: stg_workspace_plan_history
+    description: One row per plan change. Upgrades only; cancellations are not recorded (P03).
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [workspace_id, effective_from]}}
+    columns:
+      - name: workspace_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_workspaces'), field: workspace_id}}
+      - name: plan
+        data_tests:
+          - accepted_values: {arguments: {values: [free, starter, growth, scale]}}
+      - name: effective_from
+        data_tests: [not_null]
+
+  - name: stg_users
+    description: One row per user.
+    columns:
+      - name: user_id
+        data_tests: [unique, not_null]
+      - name: workspace_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_workspaces'), field: workspace_id}}
+      - name: email
+        data_tests: [unique, not_null]
+
+  - name: stg_plans
+    description: One row per plan with its price per credit.
+    columns:
+      - name: plan
+        data_tests:
+          - unique
+          - accepted_values: {arguments: {values: [free, starter, growth, scale]}}
+      - name: usd_per_credit
+        data_tests: [not_null]
+
+  - name: stg_provider_quotas
+    description: One row per provider and calendar month.
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [provider, quota_month]}}
+    columns:
+      - name: provider
+        data_tests:
+          - accepted_values: {arguments: {values: [provider_a, provider_b, provider_c, provider_d, provider_e, provider_f]}}
+      - name: monthly_quota_calls
+        data_tests:
+          - expression_is_true: {arguments: {expression: "monthly_quota_calls > 0"}}
+
+  - name: stg_enrich_runs
+    description: >
+      One row per enrichment request. Status normalised (P06), dead runs marked 'stalled' (P07),
+      queue time clamped at 0 for clock skew (P08), re-queued runs flagged (P09).
+      Durations in seconds; null where the run never finished.
+    columns:
+      - name: run_id
+        data_tests: [unique, not_null]
+      - name: workspace_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_workspaces'), field: workspace_id}}
+      - name: user_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_users'), field: user_id}}
+      - name: run_source
+        data_tests:
+          - accepted_values: {arguments: {values: [dashboard, agent, api]}}
+      - name: status
+        description: succeeded | failed | cancelled | stalled (never finished, worker dead) | running (would be a run still alive at data end; there are none)
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [succeeded, failed, cancelled, stalled, running]}}
+          - expression_is_true:
+              arguments: {expression: "(status in ('stalled', 'running')) = (finished_at is null)"}
+              name: stg_enrich_runs_unfinished_iff_no_finish_time
+      - name: tool
+        data_tests:
+          - accepted_values: {arguments: {values: [people_search, enrich_contacts, company_enrich]}}
+      - name: queue_seconds
+        description: created_at -> started_at, clamped at 0 (P08). For re-queued runs includes time lost on dead workers (P09).
+        data_tests:
+          - not_null
+          - expression_is_true: {arguments: {expression: "queue_seconds >= 0"}}
+      - name: processing_seconds
+        data_tests:
+          - expression_is_true: {arguments: {expression: "processing_seconds > 0"}, config: {where: "finished_at is not null"}}
+      - name: attempt
+        data_tests:
+          - expression_is_true: {arguments: {expression: "attempt = requeue_count + 1"}}
+
+  - name: stg_credit_ledger
+    description: One row per credit-ledger entry.
+    columns:
+      - name: entry_id
+        data_tests: [unique, not_null]
+      - name: run_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_enrich_runs'), field: run_id}}
+      - name: kind
+        data_tests:
+          - accepted_values: {arguments: {values: [reserve, charge, release, refund]}}
+      - name: credits
+        data_tests:
+          - expression_is_true: {arguments: {expression: "credits >= 0"}}
+
+  - name: stg_product_events
+    description: One row per product-analytics event, timestamps converted to UTC (P21).
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: workspace_id
+        data_tests:
+          - relationships: {arguments: {to: ref('stg_workspaces'), field: workspace_id}}
+      - name: user_id
+        data_tests:
+          - relationships: {arguments: {to: ref('stg_users'), field: user_id}}
+      - name: event_name
+        data_tests:
+          - accepted_values: {arguments: {values: [enrich_run, crm_view, login, outreach_send, workflow_run, dataset_export]}}
+      - name: event_at
+        data_tests: [not_null]
+
+  - name: stg_provider_calls
+    description: >
+      One row per provider call. Both JSON schemas unified (P12), provider lower-cased (P13),
+      cents converted to USD (P14), duplicate lines removed (P15), null outcome on errors filled (P16).
+    columns:
+      - name: call_id
+        data_tests: [unique, not_null]
+      - name: run_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_enrich_runs'), field: run_id}}
+      - name: provider
+        data_tests:
+          - accepted_values: {arguments: {values: [provider_a, provider_b, provider_c, provider_d, provider_e, provider_f]}}
+      - name: field
+        data_tests:
+          - accepted_values: {arguments: {values: [email, linkedin, phone, company]}}
+      - name: http_status
+        data_tests:
+          - accepted_values: {arguments: {values: [200, 429, 503], quote: false}}
+      - name: outcome
+        data_tests:
+          - accepted_values: {arguments: {values: [hit, miss, error]}}
+          - expression_is_true:
+              arguments: {expression: "(outcome = 'error') = (http_status <> 200)"}
+              name: stg_provider_calls_error_iff_non_200
+      - name: key_type
+        data_tests:
+          - accepted_values: {arguments: {values: [managed, byok]}}
+      - name: called_at
+        data_tests: [not_null]
+      - name: cost_usd
+        data_tests:
+          - expression_is_true: {arguments: {expression: "cost_usd >= 0 and cost_usd < 1"}}
+
+  - name: stg_signup_attribution
+    description: One row per workspace signup with normalised UTMs (P27-P29) and first/last-touch channel (P30).
+    columns:
+      - name: workspace_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships: {arguments: {to: ref('stg_workspaces'), field: workspace_id}}
+      - name: first_touch_channel
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [google_ads, linkedin_ads, meta_ads, email, organic_search, referral, direct]}}
+      - name: last_touch_channel
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [google_ads, linkedin_ads, meta_ads, email, organic_search, referral, direct]}}
+      - name: first_utm_campaign
+        data_tests:
+          - relationships: {arguments: {to: ref('utm_campaigns'), field: campaign}}
+      - name: last_utm_campaign
+        data_tests:
+          - relationships: {arguments: {to: ref('utm_campaigns'), field: campaign}}
+      - name: first_utm_source
+        data_tests:
+          - relationships: {arguments: {to: ref('utm_sources'), field: utm_source}}
+      - name: last_utm_source
+        data_tests:
+          - relationships: {arguments: {to: ref('utm_sources'), field: utm_source}}
+
+  - name: stg_ad_spend
+    description: One row per day, platform and campaign. Spend converted to USD (P31).
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [spend_date, ad_platform, campaign]}}
+    columns:
+      - name: campaign
+        data_tests:
+          - relationships: {arguments: {to: ref('utm_campaigns'), field: campaign}}
+      - name: currency
+        data_tests:
+          - relationships: {arguments: {to: ref('currency_rates'), field: currency}}
+      - name: spend_usd
+        data_tests:
+          - not_null
+          - expression_is_true: {arguments: {expression: "spend_usd > 0"}}
+
+  - name: stg_subscriptions
+    description: One row per subscription. monthly_value_usd spreads annual plans over 12 months (P26).
+    columns:
+      - name: subscription_id
+        data_tests: [unique, not_null]
+      - name: workspace_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_workspaces'), field: workspace_id}}
+      - name: plan
+        data_tests:
+          - accepted_values: {arguments: {values: [starter, growth, scale]}}
+      - name: billing_period
+        data_tests:
+          - accepted_values: {arguments: {values: [monthly, annual]}}
+      - name: end_reason
+        data_tests:
+          - accepted_values: {arguments: {values: [cancelled, upgraded]}}
+          - not_null: {config: {where: "ended_at is not null"}}
+
+  - name: stg_invoices
+    description: One row per invoice; void (P23), failed (P24) and refunded (P25) flagged.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments: {combination_of_columns: [subscription_id, period_start]}
+          config: {where: "not is_void"}
+    columns:
+      - name: invoice_id
+        data_tests: [unique, not_null]
+      - name: subscription_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('stg_subscriptions'), field: subscription_id}}
+      - name: status
+        data_tests:
+          - accepted_values: {arguments: {values: [paid, failed, void, refunded]}}
+      - name: currency
+        data_tests:
+          - relationships: {arguments: {to: ref('currency_rates'), field: currency}}
+      - name: amount_usd
+        data_tests: [not_null]
+
+  - name: stg_vendor_people
+    description: One row per vendor record. Title (P44), city (P42) and LinkedIn slug (P35) normalised.
+    columns:
+      - name: vendor_id
+        data_tests: [unique, not_null]
+      - name: name_key
+        data_tests: [not_null]
+      - name: title
+        data_tests: [not_null]
+      - name: city
+        description: Null only when the vendor has no location (P36).
+        data_tests:
+          - not_null: {config: {where: "city_raw is not null"}}
+      - name: linkedin_slug
+        data_tests:
+          - not_null: {config: {where: "linkedin_url is not null"}}
+
+  - name: stg_vendor_people_emails
+    description: One row per vendor record and email (P33).
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [vendor_id, email]}}
+    columns:
+      - name: vendor_id
+        data_tests:
+          - relationships: {arguments: {to: ref('stg_vendor_people'), field: vendor_id}}
+      - name: email
+        data_tests:
+          - not_null
+          - expression_is_true: {arguments: {expression: "email ~ '^[^@\\s]+@[^@\\s]+$'"}}
+
+  - name: stg_crm_contacts
+    description: One row per CRM contact. Names (P41), email (P37), phone (P38/P39), placeholders (P40), city (P42), title (P44).
+    columns:
+      - name: crm_id
+        data_tests: [unique, not_null]
+      - name: email
+        data_tests:
+          - not_null
+          - expression_is_true: {arguments: {expression: "email ~ '^[^@\\s]+@[^@\\s]+$'"}}
+      - name: first_name
+        data_tests: [not_null]
+      - name: phone
+        description: E.164, or null when the raw value was a placeholder.
+        data_tests:
+          - expression_is_true: {arguments: {expression: "phone ~ '^\\+1[0-9]{10}$'"}, config: {where: "phone is not null"}}
+          - not_null:
+              config: {where: "lower(trim(phone_raw)) not in ('', 'n/a', 'null', '-', 'none')"}
+              name: stg_crm_contacts_every_real_phone_parsed
+      - name: title
+        data_tests:
+          - not_null: {config: {where: "lower(trim(title_raw)) not in ('', 'n/a', 'null', '-', 'none')"}}
+      - name: city
+        data_tests:
+          - not_null: {config: {where: "lower(trim(city_raw)) not in ('', 'n/a', 'null', '-', 'none')"}}
+
+  - name: stg_scraped_profiles
+    description: One row per scraped profile. Headline parsed into title + company (P43).
+    columns:
+      - name: scraped_id
+        data_tests: [unique, not_null]
+      - name: linkedin_slug
+        data_tests: [unique, not_null]
+      - name: title
+        data_tests: [not_null]
+      - name: city
+        data_tests: [not_null]

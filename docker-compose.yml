@@ -31,6 +31,8 @@ services:
       PGUSER: hyreflow
       PGPASSWORD: hyreflow
       PGDATABASE: analytics
+      # timestamptz values render as UTC whatever the host machine is set to
+      PGTZ: UTC
     volumes:
       - .:/app
       # raw/ is mounted read-only: nothing in the pipeline can modify the source data

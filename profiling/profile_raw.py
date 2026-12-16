@@ -293,7 +293,7 @@ def find_problems(raw: Path) -> tuple[list[dict], list[dict], dict]:
         f"Two schemas: files before {first_v2[:10]} use `id, run, ws, ts (epoch ms), latency, status, result, key, "
         "credits, cost_usd`; from then on `call_id, run_id, workspace_id, called_at (ISO), latency_ms, http_status, "
         "outcome, key_type, credits_charged, vendor_cost_cents`",
-        f"{v1n:,} v1 + {v2n:,} v2",
+        f"{v1n + v2n:,} ({v1n:,} v1 + {v2n:,} v2)",
         "Loader stores each line as raw jsonb; staging coalesces both shapes into one set of columns "
         "(epoch ms → timestamptz, cents → USD).")
     add("provider_calls", "provider_calls/*.jsonl (v1)",

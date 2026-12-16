@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: help rebuild build profile psql down clean lock fingerprint
+.PHONY: help rebuild build profile psql down clean lock fingerprint check-problems
 
 help: ## list targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
@@ -30,3 +30,6 @@ lock: ## re-resolve requirements.txt into requirements.lock
 
 fingerprint: ## print row count + checksum of every table built (compare two rebuilds)
 	@$(COMPOSE) run --rm -T pipeline python -m pipeline.fingerprint
+
+check-problems: ## compare profiler (Python) and dbt (SQL) counts for every data problem
+	@$(COMPOSE) run --rm -T pipeline python -m pipeline.check_problem_counts

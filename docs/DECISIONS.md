@@ -86,3 +86,45 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 ### D17. Idempotency is checked by fingerprinting every table
 - **Chosen:** `make fingerprint` prints, for every table in the managed schemas, the row count and the MD5 of all rows rendered as text and **sorted**. Sorting makes the checksum independent of physical row order.
 - **Result at Stage 2:** two consecutive rebuilds give identical fingerprints for all 18 tables.
+
+## Stage 3: staging models, fixes and tests
+
+### D18. Staging reads one source; fixes that need two sources live in intermediate
+- **Chosen:** each `stg_*` model selects from exactly one raw table, plus the reviewed mapping seeds. Fixes that need a second source are intermediate models: byok inferred from call keys (`int_workspaces`), free repeats (`int_run_free_repeats`), ledger vs calls (`int_run_credits`).
+- **Why:** this is the standard dbt layering. A staging model can be read and tested on its own, and the place a fix lives says what it depends on.
+
+### D19. Mappings are seeds (CSV in the repo), not CASE statements buried in SQL
+- **Chosen:** `city_aliases`, `title_aliases`, `utm_campaigns`, `utm_sources`, `referrer_channels`, `currency_rates`, `internal_workspaces`.
+- **Why:** a reviewer can read and change a mapping without reading SQL. Tests make them complete: every non-placeholder city and title must map (`not_null` where the raw value is real), and every UTM campaign and source must exist in its seed (`relationships`). A new spelling in the data fails the build instead of silently becoming null.
+
+### D20. Canonical names: expand abbreviations, but don't merge different titles
+- Cities: `Bengaluru` (official name since 2014; Bangalore maps to it), `Munich` (English, like the other six).
+- Titles: PM, EM, AE, Mktg Manager, Data Eng. and SWE are expanded. **Not** merged: Software Developer vs Software Engineer, Sales Lead vs Head of Sales, Talent Acquisition vs Recruiter. They may be the same job, but deciding that is a judgement the data doesn't support, and merging would throw away information.
+
+### D21. A run is "stalled" if it never finished and its worker went silent well before the data ends
+- **Rule:** `finished_at` is null and `heartbeat_at` is more than 60 minutes before `data_end_utc` (2026-12-01). Both are fixed project vars. Using `now()` would make the output change depending on when the build runs.
+- **Why 60 minutes:** comfortably longer than the ~20 minutes a dead worker takes to be re-queued (P09). It doesn't affect this data: the *least* silent of the 124 had been silent 16.6 hours. A test enforces `status in (stalled, running)` ⇔ `finished_at is null`.
+
+### D22. Clock skew: clamp queue time at 0; total = queue + processing
+- 117 runs start up to 4.9 s before they were created (P08). A negative wait is impossible, so `queue_seconds = greatest(started − created, 0)`. `total_seconds` is defined as queue + processing so the three always add up. Raw timestamps are kept, and `has_clock_skew` flags the rows.
+
+### D23. Credits: bill from the calls, net of refunds, and track what is still owed back
+- `credits_due = min(ledger charge, credits earned by the calls)`. The 32 over-charged runs on 2026-11-03 pay only for what their calls earned.
+- `credits_net = min(charge − refund, call credits)` is the revenue we recognise. `credits_owed_back = max(charge − refund − call credits, 0)`.
+- **Found by a test:** my first version (`due − refund`) went negative for run_005653. It was over-charged by 1 and later refunded in full, so the refund had already returned the over-charge. 105 credits were over-charged in total, and 104 are still owed back.
+
+### D24. Attribution channel = campaign, else source, else referrer, else direct
+- The campaign is the most specific tag and maps 1:1 to the ad platforms in `ad_spend`. A test proves it never contradicts the source where both exist. Medium is ignored because it is unreliable (LinkedIn traffic tagged `cpc`).
+- A signup with no last-touch UTM never has a first-touch UTM either, so last touch falls back to the same referrer rule. Whether to report first- or last-touch is a Stage 5 decision.
+
+### D25. Phones become E.164; a test proves no real number is dropped
+- Every phone in the data is a US number: 11 digits starting with 1 → `+1…`; 10 digits → `+1` prepended. Placeholders become null. A test fails if any non-placeholder raw phone ends up null.
+
+### D26. Time zones never depend on the session
+- `to_utc()` converts values with Z or an offset using that offset, and treats zone-less values explicitly as UTC (`::timestamp at time zone 'UTC'`), so the parse doesn't depend on the server's `TimeZone`. `PGTZ=UTC` is set for the pipeline so values also *display* as UTC, which keeps the fingerprints stable.
+
+### D27. Two independent implementations of every problem count must agree
+- The profiler counts every problem in pandas from the raw files. `audit.audit_data_problems` counts them again in SQL from the loaded data and records the file each fix lives in. `make check-problems` compares the two: 46/46 agree. The README problems table will be generated from the audit model.
+
+### D28. Generic tests written in the repo instead of the dbt_utils package
+- `unique_combination_of_columns` and `expression_is_true` are 5 lines each in `dbt/tests/generic/`. A dbt package would mean `dbt deps` downloading from the internet on every fresh build: another thing that can fail on the reviewer's machine, for two trivial macros.

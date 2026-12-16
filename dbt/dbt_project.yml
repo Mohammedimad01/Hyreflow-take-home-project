@@ -25,6 +25,24 @@ models:
 seeds:
   hyreflow:
     +schema: seeds
+    # explicit types, so dbt never guesses (e.g. a code like "1" must stay text)
+    internal_workspaces: {+column_types: {workspace_id: text, reason: text}}
+    currency_rates: {+column_types: {currency: text, units_per_usd: "numeric(12,6)", note: text}}
+    utm_campaigns: {+column_types: {campaign: text, channel: text, ad_platform: text}}
+    utm_sources: {+column_types: {utm_source: text, channel: text}}
+    referrer_channels: {+column_types: {referrer: text, channel: text}}
+    city_aliases: {+column_types: {city_key: text, city: text}}
+    title_aliases: {+column_types: {title_raw: text, title: text}}
+
+vars:
+  # End of the data window (DATA.md: enrichment activity covers 1 Sep - 30 Nov 2026).
+  # Fixed, not now(): outputs must not depend on when the build runs.
+  data_end_utc: "2026-12-01 00:00:00+00"
+  # A run with no finish whose worker has been silent this long at data_end is dead (P07)
+  stalled_after_minutes: 60
+  # Window inside which an identical request is served free from cache (DATA.md)
+  free_repeat_window_minutes: 15
+  personal_email_domains: ["gmail.example"]
 
 flags:
   send_anonymous_usage_stats: false
