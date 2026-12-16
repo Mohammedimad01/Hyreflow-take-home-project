@@ -1,0 +1,43 @@
+version: 2
+
+models:
+  - name: person_source_map
+    description: >
+      Required by the brief. One row per source record (vendor, crm, scraped), mapping it to
+      exactly one person. Every record of the three people sources appears exactly once
+      (test assert_every_person_record_mapped_once).
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [source, record_id]}}
+    columns:
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [vendor, crm, scraped]}}
+      - name: record_id
+        data_tests: [not_null]
+      - name: person_id
+        data_tests:
+          - not_null
+          - relationships: {arguments: {to: ref('dim_people'), field: person_id}}
+
+  - name: dim_people
+    description: >
+      One row per unique person across the three people sources. Each field is chosen by a
+      written survivorship rule (see the model header and docs/DECISIONS.md D31).
+    columns:
+      - name: person_id
+        description: "'p_' + md5 of the smallest source record key in the person's cluster (deterministic)."
+        data_tests:
+          - unique
+          - not_null
+          - relationships: {arguments: {to: ref('person_source_map'), field: person_id}}
+      - name: full_name
+        data_tests: [not_null]
+      - name: primary_email
+        description: Work email at the current company, else personal email, else a former employer's work email.
+      - name: linkedin_slug
+        data_tests:
+          - unique: {config: {where: "linkedin_slug is not null"}}
+      - name: source_records
+        data_tests:
+          - expression_is_true: {arguments: {expression: "source_records = vendor_records + crm_records + scraped_records and source_records >= 1"}}

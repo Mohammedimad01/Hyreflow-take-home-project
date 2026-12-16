@@ -128,3 +128,33 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 
 ### D28. Generic tests written in the repo instead of the dbt_utils package
 - `unique_combination_of_columns` and `expression_is_true` are 5 lines each in `dbt/tests/generic/`. A dbt package would mean `dbt deps` downloading from the internet on every fresh build: another thing that can fail on the reviewer's machine, for two trivial macros.
+
+## Stage 4: people merge
+
+### D29. Match on email and LinkedIn slug; link by name + company only under four guards
+- **Strong rule:** two records are the same person if they share an email (any of a vendor record's emails) or a LinkedIn slug. Groups are formed transitively (connected components). This alone gives 3,142 people from 4,966 records. Tests show it never puts two names, two slugs, two cities or two work emails at one domain into one person.
+- **Why a fallback is needed:** the CRM has no LinkedIn and scraped profiles have no email. Without a name rule, a CRM contact and a scraped profile of the same person can never meet unless a vendor record bridges them.
+- **Why name + company alone is unsafe:** 93 name+company keys hold two different LinkedIn slugs (e.g. two Aisha Fischers at Cedarline), and the CRM holds ahmed.koch@ *and* ahmed.koch2@ at Quillsoft.
+- **Chosen guards:** link two strong clusters only if (1) they are the *only* two clusters with that name + company, (2) they don't both have a LinkedIn slug, (3) they don't both have a work email at that company, and (4) their cities don't contradict.
+- **Evidence:** pairs passing guards 1–3 agree on city 95.9% and title 80.0% of the time, like known true matches (100% / 78.5%) and unlike pairs proven to be different people (15.6% / 8.6%). That implies roughly 95% of them are true matches. Guard 4 removes most of the rest, because true matches agree on city 100% of the time.
+- **Outcome:** 454 candidate pairs. 235 linked; 126 blocked as ambiguous (3+ people with the name), 66 by two LinkedIn profiles, 21 by two work emails, 6 by city. Final: **2,907 people**. All 112 CRM + scraped people exist only because of this rule.
+- **Alternatives:** no fallback (3,142 people; overstates unique people by 235 and never links CRM to scraped); plain name + company (merges the provably different pairs above); fuzzy name matching (no evidence it's needed, since names match exactly after case and accent folding, and it adds risk).
+- **Kept reversible:** `--vars '{people_name_company_fallback: false}'` switches it off (tested: 3,142 people, all tests pass). Every candidate pair and the guard that decided it is kept in `int_people__name_company_candidates`, so a reviewer can audit each one.
+
+### D30. Connected components in recursive SQL; person_id = hash of the smallest member
+- **Chosen:** a recursive CTE computes the transitive closure (follow edges until no new pairs appear; `UNION` de-duplicates, so it terminates). A record's cluster is the smallest record key it can reach. The same pattern runs twice: on records (strong identifiers), then on strong clusters (fallback links).
+- **Alternatives:** union-find in Python; iterative label propagation in dbt.
+- **Why:** it stays inside dbt, so it is tested like every other model and runs in the same `dbt build`. Clusters are tiny (max 4 records), so the closure is cheap.
+- **person_id** = `'p_' + first 16 hex of md5(smallest record_key in the person)`. It is derived from source records, not row order or randomness, so it is identical on every rebuild. Trade-off: if a new record with a smaller key joins that person, the id changes. A production version would keep an id-mapping table to carry ids forward (noted for the README).
+
+### D31. Survivorship: which source wins for each field
+- **Name:** CRM > vendor > scraped. All records of a person share the same folded name, so this only picks the display form. CRM is human-typed and splits first/last.
+- **Title + company:** taken *together* from the most recently observed record that has a company. People change jobs: for 65 LinkedIn slugs vendor and scraped disagree on company, and each record's work email matches its own company (3,205 of 3,205), so these are job moves, not errors. The newer record is the current job. Ties: scraped > vendor > crm.
+- **Primary email:** (1) work email at the current company, (2) else personal email, (3) else a former employer's work email. Found via the examples: my first rule picked "most recent work email", which for a job-changer is the old employer's address, and that will bounce.
+- **City:** most recent non-null (all records of a person agree anyway). **Phone:** CRM only (no other source has phones). **LinkedIn:** the person's single slug.
+
+### D32. Analyze each table as dbt creates it
+- A table that was just created has no planner statistics until autovacuum runs. The people report's queries hit that window and took 2+ minutes instead of 1 s. A dbt `post-hook: analyze {{ this }}` on every model fixes it. Full rebuild: 36 s.
+
+### D33. The people report is generated, with examples picked by rule
+- `docs/PEOPLE_MERGE.md` is written by `pipeline/people_report.py` as a Prefect step after `dbt build`. Each of the 10 examples is chosen by a query with an explicit `ORDER BY` (e.g. "first person whose records show two employers more than 60 days apart"), never a hand-picked id. So it regenerates identically and stays true if the data changes. Reviewing the examples caught two problems: the bounce-prone email rule (D31), and one example whose text claimed the wrong match type.

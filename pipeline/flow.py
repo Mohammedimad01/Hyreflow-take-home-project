@@ -1,4 +1,4 @@
-"""The rebuild flow: reset schemas -> load raw -> dbt build -> charts.
+"""The rebuild flow: reset schemas -> load raw -> dbt build -> people report -> charts.
 
 Runs locally with Prefect's temporary in-process API (no server to install).
 Each step is a Prefect task, so the log shows which step ran, how long it took
@@ -13,7 +13,7 @@ import psycopg
 from prefect import flow, get_run_logger, task
 from psycopg import sql
 
-from pipeline import charts, load_raw
+from pipeline import charts, load_raw, people_report
 from pipeline.config import DBT_DIR, MANAGED_SCHEMAS, conninfo
 
 
@@ -53,6 +53,13 @@ def dbt_build() -> None:
         raise RuntimeError("dbt build failed (see log above)")
 
 
+@task(name="people merge report")
+def write_people_report() -> str:
+    path = people_report.write()
+    get_run_logger().info("wrote %s", path)
+    return path
+
+
 @task(name="generate charts")
 def generate_charts() -> list[str]:
     files = charts.generate_all()
@@ -65,6 +72,7 @@ def rebuild() -> None:
     reset_schemas()
     load_raw_files()
     dbt_build()
+    write_people_report()
     generate_charts()
 
 

@@ -1,0 +1,64 @@
+version: 2
+
+models:
+  - name: int_people__records
+    description: One row per vendor, CRM and scraped person record, on one shape.
+    columns:
+      - name: record_key
+        data_tests: [unique, not_null]
+      - name: source
+        data_tests:
+          - accepted_values: {arguments: {values: [vendor, crm, scraped]}}
+      - name: name_key
+        data_tests: [not_null]
+
+  - name: int_people__identifiers
+    description: One row per record and strong identifier (email or LinkedIn slug).
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [record_key, id_type, id_value]}}
+    columns:
+      - name: record_key
+        data_tests:
+          - relationships: {arguments: {to: ref('int_people__records'), field: record_key}}
+      - name: id_type
+        data_tests:
+          - accepted_values: {arguments: {values: [email, linkedin]}}
+      - name: id_value
+        data_tests: [not_null]
+
+  - name: int_people__strong_clusters
+    description: One row per record with its connected component over shared emails / LinkedIn slugs.
+    columns:
+      - name: record_key
+        data_tests:
+          - unique
+          - not_null
+          - relationships: {arguments: {to: ref('int_people__records'), field: record_key}}
+
+  - name: int_people__name_company_links
+    description: Pairs of strong clusters linked by the guarded name + company rule (D29).
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [cluster_a, cluster_b, name_key, company_key]}}
+
+  - name: int_people__clusters
+    description: One row per record with its final person_id and how it was matched.
+    columns:
+      - name: record_key
+        data_tests: [unique, not_null]
+      - name: person_id
+        data_tests: [not_null]
+      - name: match_basis
+        data_tests:
+          - accepted_values: {arguments: {values: ['single record', 'strong id (email / linkedin)', 'strong id + name/company link']}}
+
+  - name: int_people__name_company_candidates
+    description: Every pair of strong clusters sharing a name + company, with each guard's verdict (D29).
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [cluster_a, cluster_b, name_key, company_key]}}
+    columns:
+      - name: verdict
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['linked', 'blocked: 3+ people share this name + company', 'blocked: two different LinkedIn profiles',
+                         'blocked: two different work emails at the company', 'blocked: cities contradict', 'fallback switched off']

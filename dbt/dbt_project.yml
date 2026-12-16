@@ -13,6 +13,9 @@ test-paths: ["tests"]
 models:
   hyreflow:
     +materialized: table
+    # Fresh tables have no planner statistics until autovacuum gets to them, which can make
+    # the next model (or a report query) pick a terrible plan. Analyze each one as it lands.
+    +post-hook: "analyze {{ this }}"
     staging:
       +schema: staging
     intermediate:
@@ -43,6 +46,8 @@ vars:
   # Window inside which an identical request is served free from cache (DATA.md)
   free_repeat_window_minutes: 15
   personal_email_domains: ["gmail.example"]
+  # People merge: also link records by guarded name + company (docs/DECISIONS.md D29)
+  people_name_company_fallback: true
 
 flags:
   send_anonymous_usage_stats: false
