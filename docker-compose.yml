@@ -1,0 +1,41 @@
+# Local, self-contained stack. Credentials are for a throwaway local database only.
+name: hyreflow
+
+services:
+  db:
+    image: postgres:16.11
+    environment:
+      POSTGRES_USER: hyreflow
+      POSTGRES_PASSWORD: hyreflow
+      POSTGRES_DB: analytics
+    ports:
+      # host port 5433 so it does not clash with a Postgres already running locally
+      - "${HOST_PG_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hyreflow -d analytics"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  pipeline:
+    build: .
+    image: hyreflow-pipeline:local
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGUSER: hyreflow
+      PGPASSWORD: hyreflow
+      PGDATABASE: analytics
+    volumes:
+      - .:/app
+      # raw/ is mounted read-only: nothing in the pipeline can modify the source data
+      - ./raw:/app/raw:ro
+    working_dir: /app
+
+volumes:
+  pgdata:

@@ -594,7 +594,7 @@ def main() -> None:
                     f"- {calls.file.nunique()} daily files, {len(calls):,} lines; schema v1 in "
                     f"{calls[calls.schema == 'v1'].file.nunique()} files, v2 in {calls[calls.schema == 'v2'].file.nunique()} files\n"
                     "- the table below is after mapping both schemas onto common column names (before deduplication)\n")
-    sections.append(profile_frame("provider_calls (unified)", calls.drop(columns=["line"]), "call_id", []))
+    sections.append(profile_frame("provider_calls (unified)", calls.drop(columns=["line"]), "call_id", ["called_at"]))
 
     # quick cross-file key checks
     ws = read_csv(raw, "workspaces.csv")

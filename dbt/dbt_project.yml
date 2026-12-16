@@ -1,0 +1,30 @@
+name: hyreflow
+version: "1.0.0"
+config-version: 2
+profile: hyreflow
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+test-paths: ["tests"]
+
+# Layers live in their own schemas: staging (one cleaned model per raw source),
+# intermediate (joins and business logic), marts (what the questions are answered from).
+models:
+  hyreflow:
+    +materialized: table
+    staging:
+      +schema: staging
+    intermediate:
+      +schema: intermediate
+    marts:
+      +schema: marts
+    audit:
+      +schema: audit
+
+seeds:
+  hyreflow:
+    +schema: seeds
+
+flags:
+  send_anonymous_usage_stats: false

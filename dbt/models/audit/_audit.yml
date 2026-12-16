@@ -1,0 +1,8 @@
+version: 2
+
+models:
+  - name: audit_raw_load
+    description: Load audit. Grain = one raw file.
+    columns:
+      - name: source_file
+        data_tests: [unique, not_null]

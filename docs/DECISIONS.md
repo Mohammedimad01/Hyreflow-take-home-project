@@ -52,3 +52,37 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 - **Evidence:** 93 name+company keys contain records with two *different* LinkedIn slugs, i.e. provably different people (e.g. two Aisha Fischers at Cedarline). CRM has `ahmed.koch@` and `ahmed.koch2@` at the same company.
 - **But:** CRM has no LinkedIn and scraped has no email, so they can only meet through a vendor record or by name. 111 CRM-only/scraped-only pairs have a *unique* name+company. Their city agrees 85.6% and title 87.4% of the time, the same as known true matches (86.9% / 83.9%) and far above same-name people at different companies (34% / 30%).
 - **To decide in Stage 4:** whether to add a guarded fallback (unique name+company, no conflicting email or slug, city does not contradict).
+
+## Stage 2: skeleton and load
+
+### D11. Everything runs in Docker; the code is bind-mounted, `raw/` is mounted read-only
+- **Chosen:** two Compose services. `db` is `postgres:16.11`. `pipeline` is `python:3.12.12-slim` with the pinned dependencies. The repo is mounted at `/app`, and `raw/` is mounted again on top of it **read-only**.
+- **Why:** the reviewer needs only Docker. The read-only mount makes "never modify raw/" a property of the setup rather than a promise: any write would fail. Mounting the code instead of copying it into the image means a code change needs no image rebuild.
+- Postgres is published on host port **5433**, not 5432, so it can't clash with a Postgres the reviewer already runs.
+
+### D12. Pin every dependency, including transitive ones
+- **Chosen:** `requirements.txt` lists exact top-level pins. `requirements.lock` holds the full resolved set (143 packages). The image installs the lock with `--no-deps` and then runs `pip check`.
+- **Alternatives:** top-level pins only; Poetry/uv.
+- **Why:** top-level pins alone still let a sub-dependency change between today and the review. A plain lock file needs no extra tool.
+- **dbt-core 1.11.17, not 1.12.x:** every 1.12 release depends on `dbt-core-experimental-parser`, whose install step downloads a wheel from GitHub. That is an extra network dependency at build time, and it failed in my environment. 1.11.17 is the latest release without it. Nothing we need is 1.12-only.
+
+### D13. The loader keeps the raw data verbatim and traceable
+- **Chosen:** Python `csv` + Postgres `COPY`. Every column is `text`, and an empty field stays `''` (never turned into NULL), because "empty" vs "missing" is itself something staging has to decide. JSONL files are stored one line per row as text, and staging parses them. All 91 `provider_calls/*.jsonl` files go into one table. Every row carries `_source_file` and `_row_number`.
+- **Safety checks:** the loader fails if a file in `raw/` has no loader entry, so a new file can't be silently ignored. It fails if a CSV row has the wrong number of fields. It re-counts rows in the database against rows read from disk. `raw._load_manifest` stores each file's SHA-256. The whole load is one transaction.
+- **Alternatives:** `pandas.to_sql` (infers types, turns '' into NaN, and is slow); loading JSON as `jsonb` (normalises the text, so it is not verbatim).
+
+### D14. A rebuild drops every schema the pipeline owns before building
+- **Chosen:** the first Prefect task drops `raw, seeds, staging, intermediate, marts, audit`.
+- **Alternatives:** rely on `dbt build --full-refresh`.
+- **Why:** dbt replaces the models that exist, but a model deleted from the code would linger as a stale table. Dropping the schemas makes "rebuild" mean rebuild.
+
+### D15. Models are materialised as tables
+- **Why:** the data is small, so tables are cheap. They make the build fully materialised at the end of `make rebuild`, they can be fingerprinted, and charts query them fast. Views would re-run the people merge on every query.
+
+### D16. Prefect runs with its temporary local API
+- **Chosen:** `python -m pipeline.flow`. Prefect starts a temporary in-process API for the run (about 10 s) and stops it at the end. There is nothing to install or keep running.
+- **Why:** step-level logging, timing and failure location, with no server. dbt runs as a subprocess with its output streamed into the Prefect log. Any failing step fails the flow with a non-zero exit code.
+
+### D17. Idempotency is checked by fingerprinting every table
+- **Chosen:** `make fingerprint` prints, for every table in the managed schemas, the row count and the MD5 of all rows rendered as text and **sorted**. Sorting makes the checksum independent of physical row order.
+- **Result at Stage 2:** two consecutive rebuilds give identical fingerprints for all 18 tables.

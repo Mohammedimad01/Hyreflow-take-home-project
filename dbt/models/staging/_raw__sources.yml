@@ -1,0 +1,41 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Every file in raw/, loaded verbatim as text by pipeline/load_raw.py. Never cleaned here.
+    schema: raw
+    tables:
+      - name: _load_manifest
+        description: One row per raw file loaded, with row count and SHA-256.
+      - name: workspaces
+        description: "workspaces.csv as delivered"
+      - name: workspace_plan_history
+        description: "workspace_plan_history.csv"
+      - name: users
+        description: "users.csv"
+      - name: plans
+        description: "plans.csv"
+      - name: provider_quotas
+        description: "provider_quotas.csv"
+      - name: enrich_runs
+        description: "enrich_runs.csv"
+      - name: credit_ledger
+        description: "credit_ledger.csv"
+      - name: product_events
+        description: "product_events.csv"
+      - name: provider_calls
+        description: "provider_calls/*.jsonl, one row per line (two JSON schemas, see P12)"
+      - name: signup_attribution
+        description: "marketing/signup_attribution.csv"
+      - name: ad_spend
+        description: "marketing/ad_spend.csv"
+      - name: subscriptions
+        description: "billing/subscriptions.csv"
+      - name: invoices
+        description: "billing/invoices.csv"
+      - name: vendor_people
+        description: "people/vendor_people.jsonl, one row per line"
+      - name: crm_contacts
+        description: "people/crm_contacts.csv"
+      - name: scraped_profiles
+        description: "people/scraped_profiles.csv"

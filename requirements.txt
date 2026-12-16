@@ -1,0 +1,10 @@
+# Top-level dependencies (exact pins). dbt-core is held at 1.11.x because 1.12 adds an
+# experimental parser whose install step downloads a wheel from GitHub (an extra network
+# dependency at build time). The full resolved set, including every
+# transitive dependency, is in requirements.lock, which the Docker image installs.
+dbt-core==1.11.17
+dbt-postgres==1.11.0
+prefect==3.9.8
+psycopg[binary]==3.3.10
+pandas==3.1.2
+matplotlib==3.11.2
