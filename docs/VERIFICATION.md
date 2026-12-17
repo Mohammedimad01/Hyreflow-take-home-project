@@ -97,7 +97,7 @@ Row count and MD5 of the table's rows rendered as text and sorted (`pipeline/fin
 
 | file | sha256 |
 |---|---|
-| `README.md` | `8c5252630cb02745...` |
+| `README.md` | `7e5701bf99c960a4...` |
 | `docs/ANSWERS.md` | `15b384587fbc6470...` |
 | `docs/PEOPLE_MERGE.md` | `2b298d13fee39702...` |
 | `docs/charts/q1_queue_by_hour.png` | `2b1b00b437babfb5...` |
