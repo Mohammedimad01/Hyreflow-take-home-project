@@ -610,4 +610,4 @@ non-obvious decision, the alternatives considered and the evidence for the choic
 
 Repository layout: `raw/` source data (unchanged) · `pipeline/` loader, flow, analysis, charts, report generators ·
 `dbt/` models, tests, seeds, macros · `profiling/` the Stage 1 profiler · `docs/` decisions, problems, profile, people
-merge, answers, charts, verification · `BRIEF.md`, `DATA.md` the assignment as delivered.
+merge, answers, charts, verification · [`BRIEF.md`](BRIEF.md), [`DATA.md`](DATA.md) the assignment as delivered.
