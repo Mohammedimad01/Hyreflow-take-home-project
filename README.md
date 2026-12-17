@@ -237,7 +237,7 @@ every qualitative claim is checked by an assert in `pipeline/answers.py`, so a r
 sentence the data no longer supports.
 
 <!-- BEGIN GENERATED: answers -->
-## 1. "Customers say enrichment is slow. Is it?"
+### 1. "Customers say enrichment is slow. Is it?"
 
 **Mostly no, but at one predictable time yes, and the cause is worker capacity, not the providers.**
 Outside weekday mornings the median enrichment takes **22 s** from submit to result and

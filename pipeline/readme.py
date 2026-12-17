@@ -139,7 +139,8 @@ def render(results: dict | None = None) -> str:
             "tldr": "\n".join(f"- {h}" for h in answers.headlines(A)),
             "problems": problems_block(conn),
             "people": people_block(conn),
-            "answers": answers.sections(A, chart_dir="docs/charts").replace("\n## ", "\n### "),
+            # demote the answer headings one level so they sit under "## The seven answers"
+            "answers": re.sub(r"^## ", "### ", answers.sections(A, chart_dir="docs/charts"), flags=re.M),
             "tests": tests_block(),
         }
     text = README.read_text(encoding="utf-8")
