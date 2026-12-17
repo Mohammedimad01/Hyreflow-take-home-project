@@ -1,0 +1,13 @@
+version: 2
+
+models:
+  - name: int_months
+    description: One row per calendar month in the reporting window (fixed by vars).
+    columns:
+      - name: month_start
+        data_tests: [unique, not_null]
+  - name: int_subscription_periods
+    description: One row per subscription as a half-open validity interval; plan on any date.
+    columns:
+      - name: subscription_id
+        data_tests: [unique, not_null]

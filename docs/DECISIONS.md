@@ -158,3 +158,49 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 
 ### D33. The people report is generated, with examples picked by rule
 - `docs/PEOPLE_MERGE.md` is written by `pipeline/people_report.py` as a Prefect step after `dbt build`. Each of the 10 examples is chosen by a query with an explicit `ORDER BY` (e.g. "first person whose records show two employers more than 60 days apart"), never a hand-picked id. So it regenerates identically and stays true if the data changes. Reviewing the examples caught two problems: the bounce-prone email rule (D31), and one example whose text claimed the wrong match type.
+
+## Stage 5: marts
+
+### D34. Marts are organised by question, each with an explicit grain
+| mart | grain | answers |
+|---|---|---|
+| `dim_workspaces` | workspace | status, plan, MRR, channel at data end |
+| `fct_enrich_runs` | run | Q1 speed, Q3 credits and cost per run |
+| `fct_provider_calls`, `agg_quota_daily`, `agg_quota_by_workspace`, `agg_quota_forecast` | call / provider-day / provider-month-workspace / provider | Q2 |
+| `fct_workspace_monthly` | workspace-month | Q3 margin, Q4 activity |
+| `fct_mrr_monthly`, `agg_mrr_movements` | workspace-month / month | Q4, Q7 |
+| `agg_marketing_channels`, `agg_ad_spend_monthly` | model-channel / channel-month | Q6 |
+| `agg_people_sources` (+ `dim_people`, `person_source_map`) | source-field | Q5 |
+| `fct_revenue_leaks` | workspace-leak type | Q7 |
+- Facts keep every row with flags (`is_free_repeat`, `is_internal`, `is_requeued`, `status`), so each answer states its own filter. Nothing is silently pre-filtered.
+
+### D35. Speed: separate queue from processing, use percentiles, exclude free repeats
+- "Slow" for a customer means total wait = queue + processing. They are reported separately because they have different fixes: more workers, or faster providers.
+- Medians and p90 rather than means: wait times have a long right tail (re-queued runs wait ~25 min), and a mean would be driven by a few runs.
+- Free repeats (1,288 runs answered in ~1 s from cache) are excluded: they are not enrichment work and would make us look faster. Re-queued runs and stalled runs (never delivered) are reported separately as reliability problems.
+
+### D36. Plan at a point in time comes from billing intervals
+- `int_subscription_periods` turns each subscription into a half-open interval `[started, ended)`. A test proves the intervals never overlap per workspace. A run's price per credit, a workspace's MRR and its status all come from "which interval covers this instant", never from `workspaces.plan` (P03).
+
+### D37. MRR = contracted subscription value at month end; usage revenue is not MRR
+- MRR at the last instant of each month; annual plans count as price / 12 (P26). Credit usage is variable, so it is reported as usage revenue, not MRR.
+- MRR counts what is contracted, even if the invoice failed. Showing failed invoices as churn would hide the problem. The failed part is reported separately as `unpaid_mrr` (Sep $799, Oct $447, Nov $845).
+- Movements: new / expansion / contraction / churn / reactivation / retained, against the previous month end. A test proves the bridge balances and each month opens where the last one closed.
+
+### D38. Margin = revenue as earned − provider cost (a contribution margin)
+- Subscription revenue is prorated to the second over the days each subscription was active. An annual plan is not booked as 12 months of revenue in the month it is paid.
+- Credit revenue = net credits (over-charge capped, refunds removed: D23) × the per-credit price of the plan being paid for at run time. Free-plan credits are given away ($0).
+- Provider fees are the only cost in the data, so "losing money" means revenue < provider cost. Hosting, support and salaries are not in the data and are not invented.
+- Assumption: credit usage is billed and collected. Invoices only contain subscription fees, so the data has no evidence of how usage is invoiced.
+
+### D39. Attribution: first touch is primary; CAC = spend / customers who ever paid
+- In all 15 signups where touches differ, the last touch is a Google search. Last touch would credit Google with customers LinkedIn, Meta or organic brought in (under last touch Google looks best: 20 paying customers, CAC $935; under first touch it brings 7, CAC $2,670). Both are shown, but the recommendation uses first touch.
+- "Customers who actually pay" = paid at least one invoice (cash received), not merely subscribed. CAC = all Jun–Nov spend on the channel's campaigns ÷ those customers. Payback = CAC ÷ average current MRR of the channel's paying customers.
+- Caveat: 70 customer signups in total, so channel numbers are small. They are a direction, not a statistically tight estimate.
+
+### D40. Revenue leaks are one table of typed, dollar-valued rows
+- Each leak found in profiling becomes a typed, dollar-valued row per workspace: failed invoices (split by whether the subscription is still active), refunded invoice, credit refunds, usage after cancellation, internal usage cost, free-plan usage cost, and over-charges owed back (a liability, kept separate because it is money we owe).
+
+### D41. Reconciliation tests between layers
+- `assert_marts_reconcile` checks that quota calls, provider cost, credit revenue, runs, signups, ad spend and closing MRR are identical between marts and their sources. Counts must match exactly; money must match to the cent, allowing half a cent of rounding per rounded row.
+- Reading the outputs caught a null trap: `is_after_cancellation` was null (not false) for workspaces that never cancelled, so `not is_after_cancellation` silently dropped every free-plan run from the leak table. Fixed with `coalesce(..., false)`, and the flag now has a `not_null` test.

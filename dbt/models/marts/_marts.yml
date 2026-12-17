@@ -1,0 +1,139 @@
+version: 2
+
+# Marts: what the seven questions are answered from. Grain and definitions are in each
+# model's header comment; the key ones are repeated here so they show in dbt docs.
+
+models:
+  - name: dim_workspaces
+    description: One row per workspace. Status, plan and MRR at data end come from billing (P03).
+    columns:
+      - name: workspace_id
+        data_tests: [unique, not_null]
+      - name: customer_status
+        data_tests:
+          - not_null
+          - accepted_values: {arguments: {values: [internal, paying, churned, free]}}
+      - name: current_plan
+        data_tests:
+          - accepted_values: {arguments: {values: [free, starter, growth, scale]}}
+      - name: first_touch_channel
+        data_tests: [not_null]
+
+  - name: fct_enrich_runs
+    description: >
+      One row per enrichment run. queue_seconds (created -> started, clamped at 0; includes dead-worker
+      time for re-queued runs), processing_seconds (started -> finished), total_seconds (queue +
+      processing; null if never finished). Speed metrics should exclude free repeats.
+      credit_revenue_usd = net credits x price per credit of the plan being paid for at run time.
+    columns:
+      - name: run_id
+        data_tests:
+          - unique
+          - not_null
+          - relationships: {arguments: {to: ref('stg_enrich_runs'), field: run_id}}
+      - name: workspace_id
+        data_tests:
+          - relationships: {arguments: {to: ref('dim_workspaces'), field: workspace_id}}
+      - name: billing_plan_at_run
+        data_tests:
+          - accepted_values: {arguments: {values: [free, starter, growth, scale]}}
+      - name: credit_revenue_usd
+        data_tests:
+          - expression_is_true: {arguments: {expression: "credit_revenue_usd >= 0"}}
+      - name: is_after_cancellation
+        data_tests: [not_null]
+      - name: is_free_repeat
+        data_tests: [not_null]
+      - name: is_internal
+        data_tests: [not_null]
+      - name: provider_calls
+        data_tests:
+          - expression_is_true:
+              arguments: {expression: "(provider_calls = 0) = is_free_repeat"}
+              name: fct_enrich_runs_free_repeats_make_no_calls
+
+  - name: fct_provider_calls
+    description: >
+      One row per provider call, deduplicated. counts_toward_quota = our (managed) keys and HTTP 200,
+      hit or miss. Internal workspaces count: they burn real quota.
+    columns:
+      - name: call_id
+        data_tests: [unique, not_null]
+      - name: run_id
+        data_tests:
+          - relationships: {arguments: {to: ref('fct_enrich_runs'), field: run_id}}
+
+  - name: agg_quota_daily
+    description: One row per provider and day (Sep - Nov 2026), quota-counting calls and month-to-date % of quota.
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [provider, day]}}
+
+  - name: agg_quota_forecast
+    description: >
+      One row per provider: December 2026 projected quota use, flat (last-28-day average x 31) and
+      trend (least-squares line over the last 8 weeks), with the projected run-out date.
+    columns:
+      - name: provider
+        data_tests: [unique, not_null]
+
+  - name: agg_quota_by_workspace
+    description: One row per provider, month and workspace with quota-counting calls. Who is eating the quota.
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [provider, month, workspace_id]}}
+
+  - name: fct_mrr_monthly
+    description: >
+      One row per workspace and month from signup. MRR = monthly value of the subscription active at
+      the last instant of the month (annual / 12). Movement vs previous month: new, expansion,
+      contraction, churn, reactivation, retained, none.
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [workspace_id, month]}}
+    columns:
+      - name: movement
+        data_tests:
+          - accepted_values: {arguments: {values: [new, expansion, contraction, churn, reactivation, retained, none]}}
+      - name: mrr_usd
+        data_tests:
+          - expression_is_true: {arguments: {expression: "mrr_usd = 0"}, config: {where: "is_internal"}}
+
+  - name: agg_mrr_movements
+    description: One row per month. MRR bridge; test assert_mrr_bridge_balances checks it adds up.
+    columns:
+      - name: month
+        data_tests: [unique, not_null]
+
+  - name: fct_workspace_monthly
+    description: >
+      One row per workspace and month from signup. Revenue as earned (subscription prorated + usage
+      credits), provider cost, gross margin, and the invoice cash view.
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [workspace_id, month]}}
+
+  - name: fct_revenue_leaks
+    description: One row per workspace and leak type with a non-zero amount (USD).
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [workspace_id, leak_type]}}
+    columns:
+      - name: leak_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [unpaid_invoice_active_sub, unpaid_invoice_ended_sub, refunded_invoice, credit_refunds,
+                         usage_after_cancellation, internal_usage_cost, free_plan_usage_cost, overcharge_owed_to_customer]
+
+  - name: agg_marketing_channels
+    description: >
+      One row per attribution model and channel. First touch is primary (see header). Customer
+      workspaces only. CAC = ad spend / customers who ever paid.
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [attribution_model, channel]}}
+
+  - name: agg_ad_spend_monthly
+    description: One row per paid channel and month with spend (USD), clicks and first-touch signups.
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [channel, month]}}
+
+  - name: agg_people_sources
+    description: One row per people source and field. Coverage, agreement with the other sources, freshness.
+    data_tests:
+      - unique_combination_of_columns: {arguments: {combination_of_columns: [source, field]}}

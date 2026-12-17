@@ -35,6 +35,7 @@ database `analytics`).
 | `pipeline/load_raw.py` | loads every raw file as text into the `raw` schema |
 | `pipeline/flow.py` | Prefect flow: reset schemas → load raw → dbt build → people report → charts |
 | `dbt/` | dbt project: staging → intermediate → marts (+ audit) |
+| `dbt/models/marts/` | one folder per subject: core, product, providers, finance, marketing, people (grain + definitions in `_marts.yml`) |
 | `dbt/seeds/` | reviewed mapping tables (cities, titles, UTM channels, FX, internal workspaces) |
 | `profiling/profile_raw.py` | Stage 1 profiler; `make profile` regenerates the two reports below |
 | `docs/PROFILE_REPORT.md` | profile of every raw file |
