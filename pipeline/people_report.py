@@ -179,6 +179,11 @@ def build() -> str:
         lines += ["### Name + company fallback: every candidate pair and its verdict", "",
                   "Pairs of strong clusters sharing a name and company. Only `linked` pairs are merged.", "",
                   md_table(cols, rows), ""]
+        cols, rows = query(cur, "select * from audit.audit_name_company_evidence order by comparison_group")
+        lines += ["### Evidence that the guarded fallback links real matches", "",
+                  "Record pairs and how often their city and title agree (where both are known). Pairs that pass "
+                  "the guards behave like known matches, not like people who merely share a name.", "",
+                  md_table(cols, rows), ""]
 
         lines += ["## 10 tricky examples", ""]
         for n, (title, why, select_sql, outcome) in enumerate(EXAMPLES, start=1):

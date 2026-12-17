@@ -33,6 +33,10 @@ services:
       PGDATABASE: analytics
       # timestamptz values render as UTC whatever the host machine is set to
       PGTZ: UTC
+      # keep dbt's artefacts (run_results.json, compiled SQL) in the repo's gitignored dbt/target
+      # so they survive the container and `make verify` can read them
+      DBT_TARGET_PATH: /app/dbt/target
+      DBT_LOG_PATH: /app/dbt/logs
     volumes:
       - .:/app
       # raw/ is mounted read-only: nothing in the pipeline can modify the source data

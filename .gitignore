@@ -7,3 +7,6 @@ dbt/target/
 dbt/logs/
 dbt/dbt_packages/
 .user.yml
+
+# make verify scratch output
+.verify/

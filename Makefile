@@ -2,13 +2,16 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: help rebuild build profile psql down clean lock fingerprint check-problems
+.PHONY: help rebuild build profile psql down clean lock fingerprint check-problems verify
 
 help: ## list targets
 	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
 
-rebuild: build ## drop and rebuild the whole database from raw/ (load -> dbt build -> charts)
+rebuild: build ## drop and rebuild everything from raw/ (load -> dbt build -> reports, charts, README)
 	$(COMPOSE) run --rm pipeline
+
+verify: ## from an empty database: rebuild twice, prove every table and generated file is identical (docs/VERIFICATION.md)
+	./scripts/verify.sh
 
 build: ## build the pipeline image (pinned dependencies)
 	$(COMPOSE) build pipeline

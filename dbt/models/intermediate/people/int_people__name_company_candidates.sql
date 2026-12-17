@@ -17,8 +17,8 @@
 --                    two addresses at one company = two people).
 --   4. city_ok:      their cities do not contradict. Records of the same person agree on city
 --                    100% of the time in this data.
--- Evidence: pairs passing 1-3 agree on city 95.9% / title 80.0%, like known true matches
--- (100% / 78.5%) and unlike pairs proven different (15.6% / 8.6%). docs/DECISIONS.md D29.
+-- Evidence (audit.audit_name_company_evidence): record pairs passing 1-3 agree on city / title
+-- like known true matches and unlike pairs proven different. docs/DECISIONS.md D29.
 with
 records as (
     select r.*, c.strong_cluster_key

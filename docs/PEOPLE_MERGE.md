@@ -49,6 +49,16 @@ Pairs of strong clusters sharing a name and company. Only `linked` pairs are mer
 | blocked: two different work emails at the company | 21 |
 | blocked: cities contradict | 6 |
 
+### Evidence that the guarded fallback links real matches
+
+Record pairs and how often their city and title agree (where both are known). Pairs that pass the guards behave like known matches, not like people who merely share a name.
+
+| comparison_group | record_pairs | city_agree_pct | title_agree_pct |
+|---|---|---|---|
+| 1 known same person (shared email / LinkedIn) | 2177 | 100.0 | 78.5 |
+| 2 name + company, passes guards 1-3 | 291 | 95.2 | 79.5 |
+| 3 name + company, proven different people | 315 | 12.6 | 6.4 |
+
 ## 10 tricky examples
 
 ### 1. CRM and scraped joined through two vendor records (transitive match)

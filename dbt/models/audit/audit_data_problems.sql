@@ -75,13 +75,13 @@ problems (problem_id, rows_affected, detail, fixed_in) as (
     union all select 'P33', (select count(*) from {{ ref('stg_vendor_people') }} where email_count > 1), null, '{{ S }}stg_vendor_people_emails.sql'
     union all select 'P34', (select count(*) - count(distinct linkedin_slug) from {{ ref('stg_vendor_people') }} where linkedin_slug is not null),
                      (select (count(*) - count(distinct email)) || ' records sharing an email' from {{ ref('stg_vendor_people_emails') }}),
-                     'people merge (Stage 4)'
+                     '{{ I }}people/int_people__strong_clusters.sql'
     union all select 'P35', (select count(*) from vendor where j ->> 'linkedin_url' is not null) + (select count(*) from scraped),
                      ((select count(*) from vendor where j ->> 'linkedin_url' ~ '/in/[^/?]*[A-Z]')
                       + (select count(*) from scraped where profile_url ~ '/in/[^/?]*[A-Z]')) || ' upper-case',
                      'dbt/macros/cleaning.sql (linkedin_slug)'
     union all select 'P36', (select count(*) from vendor where j -> 'linkedin_url' = 'null'::jsonb),
-                     (select count(*) || ' missing location' from vendor where j -> 'location' = 'null'::jsonb), 'kept null; survivorship (Stage 4)'
+                     (select count(*) || ' missing location' from vendor where j -> 'location' = 'null'::jsonb), 'dbt/models/marts/people/dim_people.sql (survivorship fills from other sources)'
     union all select 'P37', (select count(*) from crm where email <> lower(email)),
                      (select count(*) || ' with whitespace' from crm where email <> trim(email)), '{{ S }}stg_crm_contacts.sql'
     union all select 'P38', (select count(*) from crm where lower(trim(phone)) in ('', 'n/a', 'null', '-', 'none')), null, 'dbt/macros/cleaning.sql (clean_text), {{ S }}stg_crm_contacts.sql'
@@ -102,7 +102,7 @@ problems (problem_id, rows_affected, detail, fixed_in) as (
     union all select 'P44', (select count(*) from (select j -> 'job' ->> 'title' t from vendor union all select title from crm) x
                              where t in ('PM', 'EM', 'AE', 'Mktg Manager', 'Data Eng.', 'SWE')),
                      'vendor + CRM', 'dbt/seeds/title_aliases.csv'
-    union all select 'P45', (select count(*) - count(distinct email) from {{ ref('stg_crm_contacts') }}), null, 'people merge (Stage 4)'
+    union all select 'P45', (select count(*) - count(distinct email) from {{ ref('stg_crm_contacts') }}), null, '{{ I }}people/int_people__strong_clusters.sql'
     union all select 'P46', (select count(*) from (
                                 select name_key, lower(company) as company from (
                                     select name_key, company, linkedin_slug from {{ ref('stg_vendor_people') }}
@@ -111,7 +111,7 @@ problems (problem_id, rows_affected, detail, fixed_in) as (
                                 where company is not null
                                 group by 1, 2
                                 having count(distinct linkedin_slug) >= 2) x),
-                     'name + company keys holding 2+ different LinkedIn slugs', 'people merge (Stage 4): name is never a primary match key'
+                     'name + company keys holding 2+ different LinkedIn slugs', '{{ I }}people/int_people__name_company_candidates.sql (guarded; name is never a primary key)'
 )
 
 select problem_id, rows_affected, detail, fixed_in

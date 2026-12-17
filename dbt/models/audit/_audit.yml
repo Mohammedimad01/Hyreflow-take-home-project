@@ -12,3 +12,9 @@ models:
     columns:
       - name: problem_id
         data_tests: [unique, not_null]
+
+  - name: audit_name_company_evidence
+    description: City / title agreement of record pairs that are known matches, guard-passing name + company candidates, and proven different people (D29).
+    columns:
+      - name: comparison_group
+        data_tests: [unique, not_null]

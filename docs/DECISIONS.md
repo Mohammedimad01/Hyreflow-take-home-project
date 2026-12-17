@@ -136,7 +136,7 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 - **Why a fallback is needed:** the CRM has no LinkedIn and scraped profiles have no email. Without a name rule, a CRM contact and a scraped profile of the same person can never meet unless a vendor record bridges them.
 - **Why name + company alone is unsafe:** 93 name+company keys hold two different LinkedIn slugs (e.g. two Aisha Fischers at Cedarline), and the CRM holds ahmed.koch@ *and* ahmed.koch2@ at Quillsoft.
 - **Chosen guards:** link two strong clusters only if (1) they are the *only* two clusters with that name + company, (2) they don't both have a LinkedIn slug, (3) they don't both have a work email at that company, and (4) their cities don't contradict.
-- **Evidence:** pairs passing guards 1–3 agree on city 95.9% and title 80.0% of the time, like known true matches (100% / 78.5%) and unlike pairs proven to be different people (15.6% / 8.6%). That implies roughly 95% of them are true matches. Guard 4 removes most of the rest, because true matches agree on city 100% of the time.
+- **Evidence** (reproducible: `audit.audit_name_company_evidence`, also printed in `docs/PEOPLE_MERGE.md`): record pairs passing guards 1–3 agree on city 95.2% and title 79.5% of the time, like known true matches (100% / 78.5%) and unlike pairs proven to be different people (12.6% / 6.4%). That implies roughly 95% of them are true matches. Guard 4 removes most of the rest, because true matches agree on city 100% of the time. (My first exploration, with a cruder guard 3, gave 95.9 / 80.0 vs 15.6 / 8.6: the same conclusion.)
 - **Outcome:** 454 candidate pairs. 235 linked; 126 blocked as ambiguous (3+ people with the name), 66 by two LinkedIn profiles, 21 by two work emails, 6 by city. Final: **2,907 people**. All 112 CRM + scraped people exist only because of this rule.
 - **Alternatives:** no fallback (3,142 people; overstates unique people by 235 and never links CRM to scraped); plain name + company (merges the provably different pairs above); fuzzy name matching (no evidence it's needed, since names match exactly after case and accent folding, and it adds risk).
 - **Kept reversible:** `--vars '{people_name_company_fallback: false}'` switches it off (tested: 3,142 people, all tests pass). Every candidate pair and the guard that decided it is kept in `int_people__name_company_candidates`, so a reviewer can audit each one.
@@ -227,3 +227,18 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 - **Q3 is answered at two levels.** Per customer, nobody paying loses money. Per call (field × plan), phone loses money on Scale and Growth. The second is the more useful answer for a founder, and the first alone would have said "no problem".
 - **Q4 / Q7:** 16 cancellations in 12 days after none for five months is reported as an event. The data shows the timing (3 Nov release and over-charge bug, rate limiting from 10 Nov) but not the cause. The answer says so and recommends exit interviews rather than inventing a cause.
 - **Q5:** with no ground truth, "trust" rests on three measurable things: coverage (fill rate), agreement with the other sources, and recency when they disagree.
+
+## Stage 7: README and verification
+
+### D45. The README is hand-written, but its numbers are generated
+- Every README block that contains data sits between `<!-- BEGIN/END GENERATED: name -->` markers and is refreshed by `pipeline/readme.py` on each rebuild. The blocks are: headline findings, the data-problems table (counts and fix locations from `audit.audit_data_problems`), people statistics and evidence, the seven answers with charts, and the test totals.
+- The prose outside the markers carries no data figures (structural facts such as "16 sources" aside), so "every number comes from a query" holds by construction.
+- **Alternative:** writing the README by hand and checking its numbers with a script. Rejected because a script can only check numbers it can find; generation removes the possibility of drift.
+
+### D46. `make verify` proves reproducibility end to end
+- From a deleted database volume it rebuilds, snapshots, rebuilds again and snapshots again. Each snapshot is the row count and checksum of all tables, plus the SHA-256 of the README, docs and every chart.
+- It then requires: both rebuilds succeed; all dbt tests pass; tables and files are identical; the profiler and SQL problem counts agree; and the generated README and docs equal the **committed** versions. The last check is the strongest one: a reviewer's fresh rebuild from `raw/` reproduces every number in the repo.
+- The report (`docs/VERIFICATION.md`) has no timestamps, so it reproduces too.
+
+### D47. The evidence for the people fallback is a model, not a notebook result
+- `audit.audit_name_company_evidence` recomputes the city and title agreement figures used to justify the name + company rule. The final numbers (95.2% / 79.5% passing vs 100% / 78.5% known matches vs 12.6% / 6.4% proven different) differ slightly from my first exploration because the final work-email guard is more precise. The conclusion is unchanged.
