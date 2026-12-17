@@ -1,5 +1,7 @@
 # Hyreflow analytics take-home
 
+**The seven answers, with charts: [`docs/ANSWERS.md`](docs/ANSWERS.md)** (generated on every rebuild).
+
 Work in progress, built in stages (see commit history). Final README comes in Stage 7.
 
 ## Rebuild everything (one command)
@@ -33,12 +35,14 @@ database `analytics`).
 |---|---|
 | `raw/` | source data exactly as delivered; mounted read-only into the container |
 | `pipeline/load_raw.py` | loads every raw file as text into the `raw` schema |
-| `pipeline/flow.py` | Prefect flow: reset schemas → load raw → dbt build → people report → charts |
+| `pipeline/flow.py` | Prefect flow: reset schemas → load raw → dbt build → people report → answers and charts |
 | `dbt/` | dbt project: staging → intermediate → marts (+ audit) |
 | `dbt/models/marts/` | one folder per subject: core, product, providers, finance, marketing, people (grain + definitions in `_marts.yml`) |
 | `dbt/seeds/` | reviewed mapping tables (cities, titles, UTM channels, FX, internal workspaces) |
 | `profiling/profile_raw.py` | Stage 1 profiler; `make profile` regenerates the two reports below |
 | `docs/PROFILE_REPORT.md` | profile of every raw file |
 | `docs/DATA_PROBLEMS.md` | every data problem found, rows affected, proposed fix |
+| `docs/ANSWERS.md`, `docs/charts/` | the seven answers and their 14 charts (generated on every rebuild) |
+| `pipeline/analysis.py` | every query behind the answers |
 | `docs/PEOPLE_MERGE.md` | people merge statistics and 10 tricky examples (generated on every rebuild) |
 | `docs/DECISIONS.md` | decision log |

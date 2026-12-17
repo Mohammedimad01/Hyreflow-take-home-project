@@ -1,4 +1,4 @@
-"""The rebuild flow: reset schemas -> load raw -> dbt build -> people report -> charts.
+"""The rebuild flow: reset schemas -> load raw -> dbt build -> people report -> answers and charts.
 
 Runs locally with Prefect's temporary in-process API (no server to install).
 Each step is a Prefect task, so the log shows which step ran, how long it took
@@ -13,7 +13,7 @@ import psycopg
 from prefect import flow, get_run_logger, task
 from psycopg import sql
 
-from pipeline import charts, load_raw, people_report
+from pipeline import analysis, answers, charts, load_raw, people_report
 from pipeline.config import DBT_DIR, MANAGED_SCHEMAS, conninfo
 
 
@@ -60,10 +60,13 @@ def write_people_report() -> str:
     return path
 
 
-@task(name="generate charts")
-def generate_charts() -> list[str]:
-    files = charts.generate_all()
-    get_run_logger().info("charts written: %d", len(files))
+@task(name="answers and charts")
+def answers_and_charts() -> list[str]:
+    """Run every answer query once, then draw the charts and write docs/ANSWERS.md from the results."""
+    results = analysis.run_all()
+    files = charts.generate_all(results)
+    files.append(answers.write(results))
+    get_run_logger().info("written: %d charts + docs/ANSWERS.md", len(files) - 1)
     return files
 
 
@@ -73,7 +76,7 @@ def rebuild() -> None:
     load_raw_files()
     dbt_build()
     write_people_report()
-    generate_charts()
+    answers_and_charts()
 
 
 if __name__ == "__main__":

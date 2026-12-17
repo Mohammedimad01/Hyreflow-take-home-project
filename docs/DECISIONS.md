@@ -204,3 +204,26 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 ### D41. Reconciliation tests between layers
 - `assert_marts_reconcile` checks that quota calls, provider cost, credit revenue, runs, signups, ad spend and closing MRR are identical between marts and their sources. Counts must match exactly; money must match to the cent, allowing half a cent of rounding per rounded row.
 - Reading the outputs caught a null trap: `is_after_cancellation` was null (not false) for workspaces that never cancelled, so `not is_after_cancellation` silently dropped every free-plan run from the leak table. Fixed with `coalesce(..., false)`, and the flag now has a `not_null` test.
+
+## Stage 6: answers and charts
+
+### D42. The answers are generated, and every claim is asserted
+- `pipeline/analysis.py` holds every query behind the answers. `pipeline/answers.py` fills a written template with the results to produce `docs/ANSWERS.md`, and `pipeline/charts.py` draws the 14 PNGs from the same results. One `analysis.run_all()` call per rebuild feeds both, so text and charts cannot disagree.
+- **No number is typed by hand.** A review pass caught eight that were ("~140 runs a week", "~20 minutes", "64% miss", "32 runs", "twice as expensive" when the real ratio is 2.3x, ...), and each now comes from a query.
+- **Every qualitative sentence has an assert**, e.g. "only provider_e runs out", "no paying customer loses money", "all 15 first/last-touch disagreements end in a Google search", "phone hits are charged 10 credits", "all three sources agree on city". If a rebuild on new data breaks a sentence, the flow fails instead of publishing a false statement.
+- **Alternative:** writing the answers by hand in the README. Rejected because numbers drift silently when the data or a model changes.
+
+### D43. Chart rules (static PNGs for GitHub)
+- The title states the finding. The subtitle states what is measured and excluded. A source line names the mart and window.
+- One y-axis per chart; no dual axes.
+- Categorical colours in a fixed, validated slot order (blue, orange, aqua), never more than three series. "Highlight one, grey the rest" when the story is one entity (ws_014; unpaid invoices).
+- An ordinal blue ramp for the ordered wait buckets, validated with the palette checker. The reserved status red only for "never finished", always labelled. The blue ↔ red diverging pair for MRR in vs out.
+- PNG metadata stripped, so charts are byte-identical across rebuilds.
+- Every chart was rendered and inspected. That caught clipped subtitles, legends covering bars and colliding labels, and all were fixed before committing.
+
+### D44. Analytical choices inside the answers
+- **Q1 segments come from the data, not a guess:** queue time by hour and weekday shows a sharp step at 07–11 UTC on weekdays only. Processing time is identical across segments and demand is only 25% higher, so the answer attributes it to worker capacity. The data has no worker counts, which is stated as a caveat.
+- **Q2:** two forecasts are shown because they disagree for provider_e. The recommendation uses November's pace because the 8-week trend is pulled down by the phone launch spike.
+- **Q3 is answered at two levels.** Per customer, nobody paying loses money. Per call (field × plan), phone loses money on Scale and Growth. The second is the more useful answer for a founder, and the first alone would have said "no problem".
+- **Q4 / Q7:** 16 cancellations in 12 days after none for five months is reported as an event. The data shows the timing (3 Nov release and over-charge bug, rate limiting from 10 Nov) but not the cause. The answer says so and recommends exit interviews rather than inventing a cause.
+- **Q5:** with no ground truth, "trust" rests on three measurable things: coverage (fill rate), agreement with the other sources, and recency when they disagree.
