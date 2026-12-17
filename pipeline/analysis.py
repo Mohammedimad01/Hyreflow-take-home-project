@@ -137,8 +137,20 @@ def q1_speed(conn) -> dict:
     skew = one(conn, """
         select count(*) as runs, min(extract(epoch from started_at - created_at)) as worst_seconds
         from marts.fct_enrich_runs where has_clock_skew""")
+    # Cross-check of processing time: the runs' own timestamps vs the calls laid end to end.
+    # Large runs finish well within their summed call latency, so calls run in parallel and
+    # call timestamps cannot measure duration (P17); durations come from the runs table.
+    calls_vs_runs = one(conn, """
+        with c as (select run_id, sum(latency_ms) / 1000.0 as call_seconds from marts.fct_provider_calls group by 1)
+        select
+            percentile_cont(0.5) within group (order by r.processing_seconds) as p50_processing_runs,
+            percentile_cont(0.5) within group (order by c.call_seconds) as p50_summed_call_latency,
+            percentile_cont(0.5) within group (order by r.processing_seconds / nullif(c.call_seconds, 0))
+                filter (where r.row_count >= 30) as p50_ratio_large_runs
+        from marts.fct_enrich_runs r join c using (run_id)
+        where r.finished_at is not null and not r.is_internal""")
     return dict(overall=overall, segments=segments, by_hour=by_hour, by_month=by_month,
-                load=load, weekend_peak=weekend_peak, requeue=requeue, skew=skew)
+                load=load, weekend_peak=weekend_peak, requeue=requeue, skew=skew, calls_vs_runs=calls_vs_runs)
 
 
 # --------------------------------------------------------------------------- Q2
@@ -270,8 +282,14 @@ def q4_growth(conn) -> dict:
             group by 1
         ) w""")
     first_sub = one(conn, "select min(started_at)::date as first_subscription from staging.stg_subscriptions")
+    # customers still paying on 30 Nov: executed runs per whole month (no partial weeks, no peak-picking)
+    retained = one(conn, """
+        select count(*) filter (where r.created_month = date '2026-09-01') as runs_sep,
+               count(*) filter (where r.created_month = date '2026-11-01') as runs_nov
+        from marts.fct_enrich_runs r join marts.dim_workspaces d using (workspace_id)
+        where d.customer_status = 'paying' and not r.is_free_repeat""")
     return dict(mrr=mrr, signups=signups, weekly=weekly, usage=usage, churn=churn,
-                churned_weekly=churned_weekly, first_sub=first_sub)
+                churned_weekly=churned_weekly, first_sub=first_sub, retained=retained)
 
 
 # --------------------------------------------------------------------------- Q5
@@ -297,7 +315,12 @@ def q5_people(conn) -> dict:
         where (in_vendor::int + in_crm::int + in_scraped::int) = 1
         group by 1 order by 1""")
     fields = q(conn, "select * from marts.agg_people_sources order by field, source")
-    return dict(totals=totals, overlap=overlap, per_source=per_source, only_here=only_here, fields=fields)
+    # city agreement among records matched by email / LinkedIn only (city played no part in those matches)
+    city_strong = one(conn, """
+        select city_agree_pct, record_pairs from audit.audit_name_company_evidence
+        where comparison_group like '1 %'""")
+    return dict(totals=totals, overlap=overlap, per_source=per_source, only_here=only_here, fields=fields,
+                city_strong=city_strong)
 
 
 # --------------------------------------------------------------------------- Q6

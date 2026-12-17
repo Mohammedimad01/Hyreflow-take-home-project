@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 
+from datetime import date
+
 from pipeline import analysis
 from pipeline.config import ROOT
 
@@ -49,6 +51,9 @@ def q1(A) -> str:
     other_under_2m = other.under_30s + other.s30_to_2m
     peak_over_2m = peak.m2_to_10m + peak.over_10m
     load, wk = d["load"], d["weekend_peak"]
+    cv = d["calls_vs_runs"]
+    assert cv["p50_ratio_large_runs"] < 1, "large runs no longer finish faster than their summed call latency"
+    assert peak.p50_queue > 3 * cv["p50_summed_call_latency"], "queue is not large next to either processing measure"
     m = d["by_month"].set_index("month")
 
     # claims the prose makes
@@ -60,8 +65,8 @@ def q1(A) -> str:
     return f"""## 1. "Customers say enrichment is slow. Is it?"
 
 **Mostly no, but at one predictable time yes, and the cause is worker capacity, not the providers.**
-Outside weekday mornings the median enrichment takes **{other.p50_total:.0f} s** from submit to result and
-**{pct(other_under_2m, other.runs)}** finish within 2 minutes. On **weekdays 07:00-11:00 UTC**, which is
+Outside weekday mornings (and leaving aside runs whose worker died, below) the median enrichment takes
+**{other.p50_total:.0f} s** from submit to result and **{pct(other_under_2m, other.runs)}** finish within 2 minutes. On **weekdays 07:00-11:00 UTC**, which is
 **{peak.pct_of_runs:.0f}%** of all runs, the median wait is **{peak.p50_total / 60:.1f} min** and
 **{pct(peak_over_2m, peak.runs)}** take longer than 2 minutes. Almost all of that is queueing for a worker: the
 median queue is **{peak.p50_queue:.0f} s vs {other.p50_queue:.0f} s**, while processing takes the same
@@ -78,8 +83,8 @@ their worker and waited a median **{rq.p50_total / 60:.0f} min**, and **{n(o['st
 **What to do**
 - Add workers (or autoscale on queue depth) for weekdays 06:45-11:00 UTC. Alert when p90 queue wait goes over 60 s.
 - Detect dead workers faster: each re-queue currently costs a median {d['requeue']['queue_seconds_per_requeue'] / 60:.0f} minutes.
-- Sweep runs whose heartbeat has stopped: {n(o['stalled'])} customers never got a result, and their reserved
-  credits are still held (see Q7).
+- Sweep runs whose heartbeat has stopped: {n(o['stalled'])} runs never returned a result, and those on our keys
+  still hold the credits reserved for them (see Q7).
 - Processing time is creeping up: the median went {m.loc['2026-09'].p50_processing:.1f} s (Sep) ->
   {m.loc['2026-11'].p50_processing:.1f} s (Nov). Runs that request phone take ~{m.loc['2026-11'].p50_processing_phone:.0f} s
   (phone providers are slower) and have been possible since 15 Oct.
@@ -90,8 +95,12 @@ never-finished runs are reported separately.
 
 **Caveats.** {n(o['free_repeats'])} free repeats are excluded: they are answered from cache in ~{o['p50_free_repeat']:.0f} s
 and would make us look faster. {n(d['skew']['runs'])} runs start up to {-d['skew']['worst_seconds']:.0f} s before they
-were created (clock skew between hosts); their queue time is clamped to 0. The data has no worker counts, so "capacity" is inferred from wait time rising while processing
-time and demand barely change.
+were created (clock skew between hosts); their queue time is clamped to 0. The data has no worker counts, so "capacity"
+is inferred from wait time rising while processing time and demand barely change. Processing time comes from the
+runs' own timestamps (median {cv['p50_processing_runs']:.0f} s). Laying each run's provider calls end to end would give
+{cv['p50_summed_call_latency']:.0f} s, but runs of 30+ rows finish in a median {cv['p50_ratio_large_runs']:.0%} of their
+summed call time, so calls run in parallel and call timestamps can't measure duration. Either way, processing is small
+next to the weekday-morning queue.
 """
 
 
@@ -106,6 +115,7 @@ def q2(A) -> str:
     ee = d["eaters_e"].iloc[0]
     g = d["growth"].set_index("month")
     rl = d["rate_limited"]
+    launch = A["q3"]["phone_unit"]["phone_launch"]
 
     assert top.workspace_id == "ws_014"
     assert list(f.index[f.dec_pct_flat > 100]) == ["provider_e"], "a provider other than provider_e runs out"
@@ -115,14 +125,14 @@ def q2(A) -> str:
 
     return f"""## 2. "Who is eating our provider quota, and are we going to run out?"
 
-**One customer eats the quota, and only the phone provider runs out.** **{top.workspace_name} ({top.workspace_id})**
+**One customer eats the quota, and only the phone provider goes over it.** **{top.workspace_name} ({top.workspace_id})**
 made **{top.pct:.1f}%** of all calls that count against quota in November ({n(top.quota_calls)} calls; the next
 largest customer made {second.pct:.1f}%). Its calls grew from {n(g.loc['2026-09'].ws014_calls)}
 in September to {n(g.loc['2026-11'].ws014_calls)} in November. Internal and test workspaces burn another
-**{d['internal']['internal_pct']:.1f}%**. The phone provider **provider_e** already **ran out on
-{e.nov_quota_exceeded_on:%-d Nov}** ({e.nov_pct_of_quota:.0f}% of its {n(f.loc['provider_e'].dec_quota_calls)}-call
-quota). At November's pace it will use **{e.dec_pct_flat:.0f}% in December and run out on
-{e.run_out_date_flat:%-d Dec}**. Every other provider stays at or below **{max(others.dec_pct_flat.max(), others.dec_pct_trend.max()):.0f}%**
+**{d['internal']['internal_pct']:.1f}%**. The phone provider **provider_e** already **went over its
+{n(f.loc['provider_e'].dec_quota_calls)}-call quota on {e.nov_quota_exceeded_on:%-d Nov}** and ended November at
+{e.nov_pct_of_quota:.0f}% (calls kept being served: everything past the quota is beyond what we bought). At November's pace it
+will use **{e.dec_pct_flat:.0f}% in December, passing the quota on {e.run_out_date_flat:%-d Dec}**. Every other provider stays at or below **{max(others.dec_pct_flat.max(), others.dec_pct_trend.max()):.0f}%**
 on either projection. The biggest provider_e user is {ee.workspace_name} ({ee.pct:.0f}% of phone calls).
 
 {chart("q2_quota_eaters.png", "Share of quota-counting calls by workspace, November")}
@@ -136,7 +146,7 @@ on either projection. The biggest provider_e user is {ee.workspace_name} ({ee.pc
     "nov_pct_of_quota": ("Nov % of quota", lambda v: f"{v:.1f}%"),
     "dec_pct_flat": ("Dec at Nov pace", lambda v: f"{v:.0f}%"),
     "dec_pct_trend": ("Dec on trend", lambda v: f"{v:.0f}%"),
-    "run_out_date_flat": ("runs out (pace)", lambda v: "-" if v is None else f"{v:%-d %b}"),
+    "run_out_date_flat": ("over quota on (pace)", lambda v: "-" if v is None else f"{v:%-d %b}"),
 })}
 
 **What to do**
@@ -152,7 +162,7 @@ days' daily average x 31 (exactly 4 weeks, so weekends are weighted correctly); 
 through the last 8 weeks of daily calls (or since launch for phone). Marts: `agg_quota_daily`,
 `agg_quota_by_workspace`, `agg_quota_forecast`.
 
-**Caveats.** Phone launched on 15 Oct, so provider_e has 6.5 weeks of history. Its trend line is pulled down by
+**Caveats.** Phone launched on {launch:%-d %b}, so provider_e has {(date(2026, 12, 1) - launch).days / 7:.1f} weeks of history. Its trend line is pulled down by
 the launch spike, which is why the two methods disagree ({e.dec_pct_flat:.0f}% vs {e.dec_pct_trend:.0f}%).
 November's pace is the safer basis for buying quota. provider_c's counted calls dropped because 429s don't count;
 if the rate limit is lifted, its usage returns to its earlier level, still far under quota.
@@ -217,7 +227,8 @@ to `fct_enrich_runs`. Usage data covers Sep - Nov 2026.
 
 **Caveats.** Provider fees are the only cost in the data (no hosting, support or salaries), so this is a contribution
 margin. Invoices contain only subscription fees: I assume usage credits are billed and collected at the plan price.
-Over-charged credits (2026-11-03 bug) are not counted as revenue; refunds are subtracted.
+Over-charged credits ({A['q7']['overcharge']['first_day']:%Y-%m-%d} bug) are not counted as revenue; refunds are
+subtracted.
 """
 
 
@@ -230,26 +241,28 @@ def q4(A) -> str:
     c = d["churn"]
     w = d["weekly"]
     rl, oc = A["q2"]["rate_limited"], A["q7"]["overcharge"]
-    paying_w = w[w.cohort == "Paying at 30 Nov"].sort_values("week").runs.tolist()
+    ret = d["retained"]
+    ret_x = ret["runs_nov"] / ret["runs_sep"]
     peak_mrr = m.mrr.max()
     drop = (m.loc["2026-10"].mrr - m.loc["2026-11"].mrr) / m.loc["2026-10"].mrr
 
     assert m.loc["2026-10"].mrr == peak_mrr and all(m.mrr.diff().iloc[1:-1] > 0), "MRR did not grow every month to Oct"
     assert c["cancellations_before_nov"] == 0
     assert u.loc["2026-11"].runs_executed > u.loc["2026-09"].runs_executed
-    assert max(paying_w) >= 3 * paying_w[0], "retained customers' usage did not triple"
+    assert 1.75 <= ret_x < 2.25, "retained customers' usage no longer 'nearly doubled'"
 
     return f"""## 4. "Are we growing? I need something for investors."
 
-**Usage is growing; revenue fell in November, and investors will see that, so explain it first.**
+**Usage held up; revenue fell in November, and investors will see that, so explain it first.**
 MRR grew every month from {usd(m.loc['2026-06'].mrr)} (June) to **{usd(m.loc['2026-10'].mrr)} in October**
 ({usd(m.loc['2026-10'].arr)} ARR, {n(m.loc['2026-10'].paying_workspaces)} paying customers). It then fell
 **{drop:.0%} to {usd(m.loc['2026-11'].mrr)}** in November, when **{c['cancellations']} customers cancelled between
 {c['first_cancel']:%-d} and {c['last_cancel']:%-d Nov}**. There had been zero cancellations since the first subscription
 started on {d['first_sub']['first_subscription']:%-d %B}.
 Usage did not fall: executed enrichment runs grew {pct(u.loc['2026-11'].runs_executed - u.loc['2026-09'].runs_executed, u.loc['2026-09'].runs_executed)}
-from September ({n(u.loc['2026-09'].runs_executed)}) to November ({n(u.loc['2026-11'].runs_executed)}). The customers
-who stayed **tripled** their weekly usage ({n(paying_w[0])} -> {n(max(paying_w))} runs at peak).
+from September ({n(u.loc['2026-09'].runs_executed)}) to November ({n(u.loc['2026-11'].runs_executed)}), and held level from
+October to November despite losing {c['cancellations']} customers, because the customers who stayed **nearly doubled**
+their usage ({n(ret['runs_sep'])} runs in September -> {n(ret['runs_nov'])} in November, {ret_x:.1f}x).
 
 {chart("q4_mrr.png", "MRR at month end, June to November")}
 
@@ -263,7 +276,7 @@ who stayed **tripled** their weekly usage ({n(paying_w[0])} -> {n(max(paying_w))
         for mo in ["2026-06", "2026-07", "2026-08", "2026-09", "2026-10", "2026-11"]) + f"""
 
 **The investor story, honestly told:** strong product pull (usage up {pct(u.loc['2026-11'].runs_executed - u.loc['2026-09'].runs_executed, u.loc['2026-09'].runs_executed)}
-in two months, retained customers tripling), {n(m.loc['2026-10'].paying_workspaces)} paying customers at the October peak, and a
+in two months, retained customers' usage up {ret_x:.1f}x), {n(m.loc['2026-10'].paying_workspaces)} paying customers at the October peak, and a
 one-off churn event in November that must be explained before raising. The churned customers' usage was flat
 ({n(d['churned_weekly']['min_weekly_runs_before'])}-{n(d['churned_weekly']['max_weekly_runs_before'])} runs a week from
 September to early November) and then stopped within a single week: an event, not slow disengagement.
@@ -297,7 +310,7 @@ def q5(A) -> str:
     assert f.loc[("scraped", "linkedin")].fill_pct == 100 and f.loc[("vendor", "linkedin")].agree_pct == 100
     assert f.loc[("vendor", "company")].newer_when_differs_pct < 10
     assert f.loc[("scraped", "company")].newer_when_differs_pct > 50
-    assert all(f.loc[(src, "city")].agree_pct == 100 for src in ("vendor", "crm", "scraped")), "cities disagree"
+    assert d["city_strong"]["city_agree_pct"] == 100, "records matched by email / LinkedIn disagree on city"
 
     def fp(src, fld):
         v = f.loc[(src, fld)].fill_pct
@@ -310,15 +323,17 @@ def q5(A) -> str:
 don't have. The vendor file also contains {n(ps.loc['vendor'].records - ps.loc['vendor'].people)} duplicate records and
 the CRM {n(ps.loc['crm'].records - ps.loc['crm'].people)}.
 
-**Trust each source for what it is good at:**
+**Trust each source for what it is good at.** (Email and LinkedIn are the keys records are matched on, so sources
+"agreeing" on them proves nothing; for those fields, trust rests on coverage. Title, company and city are not match keys,
+so agreement and recency are real evidence there.)
 
 | field | trust | why |
 |---|---|---|
-| LinkedIn | **scraped** | it is the profile itself ({fp('scraped', 'linkedin')} filled); vendor agrees {f.loc[('vendor', 'linkedin')].agree_pct:.0f}% where both exist, but {100 - f.loc[('vendor', 'linkedin')].fill_pct:.0f}% of vendor records have none |
-| Work email | **vendor**, then CRM | vendor has one on every record ({fp('vendor', 'work_email')}); the two agree {f.loc[('crm', 'work_email')].agree_pct:.0f}% of the time |
+| LinkedIn | **scraped** | it is the profile itself ({fp('scraped', 'linkedin')} filled); {100 - f.loc[('vendor', 'linkedin')].fill_pct:.0f}% of vendor records have none |
+| Work email | **vendor**, then CRM | vendor has one on every record ({fp('vendor', 'work_email')}), CRM on {fp('crm', 'work_email')}; prefer one at the person's current company (vendor's can be an old employer's) |
 | Phone | **CRM** | the only source with phones ({fp('crm', 'phone')} of contacts; vendor and scraped have none) |
 | Title, company | **scraped**, else the most recent record | when sources disagree on company, scraped is the newer record {f.loc[('scraped', 'company')].newer_when_differs_pct:.0f}% of the time and vendor only {f.loc[('vendor', 'company')].newer_when_differs_pct:.0f}%; vendor is the stalest source (median record from {f.loc[('vendor', 'company')].median_observed_date:%-d %b}) |
-| City | any | all three agree 100% after normalising (Munich/München, Bengaluru/Bangalore, ...) |
+| City | any | after normalising (Munich/München, Bengaluru/Bangalore, ...), records matched by email or LinkedIn agree on city {d['city_strong']['city_agree_pct']:.0f}% of the time ({n(d['city_strong']['record_pairs'])} pairs; city played no part in those matches) |
 
 {chart("q5_overlap.png", "Unique people by the sources they were found in")}
 
@@ -362,7 +377,7 @@ def q6(A) -> str:
 signups, {n(d['customers']['paying_customers'])} have paid at least one invoice. By the channel that first brought them:
 
 - **LinkedIn ads:** {n(li.signups)} signups, **all {n(li.paying_customers)} paid**, {n(li.paying_now)} still paying ({usd(li.mrr_now_usd)} MRR).
-  **{usd(li.cac_usd)}** of ad spend per paying customer, paid back in **{li.payback_months:.1f} months**.
+  **{usd(li.cac_usd)}** of ad spend per paying customer, recovered from their subscription revenue in **{li.payback_months:.1f} months**.
 - **Google ads:** {n(go.signups)} signups, {n(go.paying_customers)} paid. **{usd(go.cac_usd)}** per paying customer, {go.payback_months:.1f}-month payback.
 - **Meta ads:** {n(me.signups)} signups, only **{n(me.paying_customers)} paid and none still pay**. **{usd(me.cac_usd)}** per paying
   customer that never pays back.
@@ -399,7 +414,8 @@ are shown so the effect of the choice is visible.
 
 **Method.** `marts.agg_marketing_channels`. Channel = UTM campaign, else source, else referrer, else direct (source,
 medium and campaign spellings normalised in staging). "Paying" = paid at least one invoice (cash received). CAC = all Jun - Nov
-spend on the channel's campaigns / its paying customers. Payback = CAC / average current MRR of its paying customers.
+spend on the channel's campaigns / its paying customers. Payback = CAC / average current MRR of its paying customers (revenue, not margin; provider costs are small next to
+subscription revenue, see Q3).
 
 **Caveats.** Small numbers ({n(d['customers']['signups'])} signups), so these are directions, not precise estimates. CAC uses ad spend only (no
 salaries or content costs). Spend and signups are matched over the whole period, not lagged.
@@ -432,7 +448,7 @@ cancellations removed **{usd(-nov.churned_mrr_usd)}** in one month. The leaks:
 
 1. **Failed payments, customer still active: {usd(lk.loc['unpaid_invoice_active_sub'].amount_usd)}** across
    {n(lk.loc['unpaid_invoice_active_sub'].workspaces)} customers ({usd(nov.unpaid_mrr_usd)} of current MRR is not being collected).
-   {int((up.failed_invoices >= 2).sum())} of them have failed two invoices in a row and still have full access.
+   {int((up.failed_invoices >= 2).sum())} of them have two failed invoices and still have full access.
 2. **Failed payments never recovered: {usd(lk.loc['unpaid_invoice_ended_sub'].amount_usd)}** on subscriptions that later ended.
 3. **Access is not revoked on cancellation.** All {d['plan_label']['workspaces']} cancelled customers still show their paid plan
    in the app. {ac['workspaces']:.0f} of them ran {n(ac['runs'])} more enrichments after cancelling ({usd(ac['cost_usd'])} of
@@ -483,17 +499,18 @@ def headlines(A: dict) -> list[str]:
     t = A["q5"]["totals"]
     ft = A["q6"]["channels"].query("attribution_model == 'first_touch'").set_index("channel")
     lk = A["q7"]["leaks"].set_index("leak_type")
+    assert 1.75 <= A["q4"]["retained"]["runs_nov"] / A["q4"]["retained"]["runs_sep"] < 2.25
     return [
         f"**Speed:** fine most of the time (median {ot.p50_total:.0f} s), slow on weekdays 07-11 UTC (median "
         f"{pk.p50_total / 60:.1f} min), and that is worker capacity, not the providers.",
         f"**Quota:** {top.workspace_name} makes {top.pct:.0f}% of quota-counting calls. Only the phone provider "
-        f"(provider_e) runs out: it did on {fe.nov_quota_exceeded_on:%-d Nov} and will on {fe.run_out_date_flat:%-d Dec} at "
+        f"(provider_e) goes over quota: it did on {fe.nov_quota_exceeded_on:%-d Nov} and will by {fe.run_out_date_flat:%-d Dec} at "
         "November's pace.",
         f"**Margin:** no paying customer loses money, but phone enrichment is priced below cost "
         f"({usd(-pf.loc[('scale', 'phone')].margin_usd)} lost on Scale since launch).",
         f"**Growth:** MRR rose every month to {usd(m.loc['2026-10'].mrr)} in October, then fell to "
         f"{usd(m.loc['2026-11'].mrr)} when {c['cancellations']} customers cancelled within "
-        f"{(c['last_cancel'] - c['first_cancel']).days + 1} days; usage kept growing.",
+        f"{(c['last_cancel'] - c['first_cancel']).days + 1} days; the customers who stayed nearly doubled their usage.",
         f"**People:** {n(t['records'])} records are {n(t['people'])} unique people. Trust scraped for LinkedIn and current "
         "job, vendor for email, CRM for phone.",
         f"**Marketing:** LinkedIn ads bring customers who pay ({n(ft.loc['linkedin_ads'].paying_customers)} of "

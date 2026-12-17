@@ -42,7 +42,7 @@ PROBLEMS = {
     "P14": ("call cost in cents in newer files", "divided by 100"),
     "P15": ("duplicate call lines", "deduplicated on `call_id` (copies proven identical; ledger agrees)"),
     "P16": ("call outcome null on errors (new schema)", "set to `error`"),
-    "P17": ("call timestamps run past the run's finish", "not a defect: durations come from runs (documented)"),
+    "P17": ("call timestamps run past the run's finish", "calls run in parallel, so call timestamps can't time a run: durations come from runs (cross-check in Q1)"),
     "P18": ("credits reserved and never charged or released", "flagged as open reservations, never revenue"),
     "P19": ("ledger over-charges, all on 2026-11-03", "billable credits capped at what the calls earned; amount owed back tracked"),
     "P20": ("refunds booked days after the charge", "net credits = charged - refunded"),

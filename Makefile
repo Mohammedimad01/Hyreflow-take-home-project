@@ -5,7 +5,7 @@ COMPOSE := docker compose
 .PHONY: help rebuild build profile psql down clean lock fingerprint check-problems verify
 
 help: ## list targets
-	@grep -E '^[a-z]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-9s %s\n", $$1, $$2}'
+	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-15s %s\n", $$1, $$2}'
 
 rebuild: build ## drop and rebuild everything from raw/ (load -> dbt build -> reports, charts, README)
 	$(COMPOSE) run --rm pipeline

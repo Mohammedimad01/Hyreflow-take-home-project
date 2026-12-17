@@ -10,11 +10,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=.verify
 rm -rf "$OUT" && mkdir -p "$OUT"
-GENERATED=(README.md docs/ANSWERS.md docs/PEOPLE_MERGE.md docs/charts/*.png)
+# hashing runs in the container (python), so the script needs no sha256sum/shasum on the host (macOS has neither by default)
+HASH_FILES='import glob, hashlib
+for f in ["README.md", "docs/ANSWERS.md", "docs/PEOPLE_MERGE.md", *sorted(glob.glob("docs/charts/*.png"))]:
+    print(hashlib.sha256(open(f, "rb").read()).hexdigest() + "  " + f)'
 
 snapshot() {  # $1 = run number
   docker compose run --rm -T pipeline python -m pipeline.fingerprint > "$OUT/tables_$1.tsv"
-  sha256sum "${GENERATED[@]}" > "$OUT/files_$1.sha256"
+  docker compose run --rm -T --no-deps pipeline python -c "$HASH_FILES" > "$OUT/files_$1.sha256"
   cp dbt/target/run_results.json "$OUT/run_results_$1.json"
 }
 

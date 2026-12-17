@@ -6,7 +6,7 @@ FROM python:3.12.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    # dbt writes its build artefacts and logs outside the mounted repo
+    # dbt artefacts default to /tmp; docker-compose points them at the repo's gitignored dbt/target
     DBT_TARGET_PATH=/tmp/dbt/target \
     DBT_LOG_PATH=/tmp/dbt/logs \
     DBT_SEND_ANONYMOUS_USAGE_STATS=false \

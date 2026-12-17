@@ -51,6 +51,7 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 ### D10. Name + company is not a safe primary match key (decision on the fallback deferred to Stage 4)
 - **Evidence:** 93 name+company keys contain records with two *different* LinkedIn slugs, i.e. provably different people (e.g. two Aisha Fischers at Cedarline). CRM has `ahmed.koch@` and `ahmed.koch2@` at the same company.
 - **But:** CRM has no LinkedIn and scraped has no email, so they can only meet through a vendor record or by name. 111 CRM-only/scraped-only pairs have a *unique* name+company. Their city agrees 85.6% and title 87.4% of the time, the same as known true matches (86.9% / 83.9%) and far above same-name people at different companies (34% / 30%).
+- *These Stage 1 figures came from exploration; the final, reproducible evidence is `audit.audit_name_company_evidence` (D29, D47).*
 - **To decide in Stage 4:** whether to add a guarded fallback (unique name+company, no conflicting email or slug, city does not contradict).
 
 ## Stage 2: skeleton and load
@@ -210,7 +211,7 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 ### D42. The answers are generated, and every claim is asserted
 - `pipeline/analysis.py` holds every query behind the answers. `pipeline/answers.py` fills a written template with the results to produce `docs/ANSWERS.md`, and `pipeline/charts.py` draws the 14 PNGs from the same results. One `analysis.run_all()` call per rebuild feeds both, so text and charts cannot disagree.
 - **No number is typed by hand.** A review pass caught eight that were ("~140 runs a week", "~20 minutes", "64% miss", "32 runs", "twice as expensive" when the real ratio is 2.3x, ...), and each now comes from a query.
-- **Every qualitative sentence has an assert**, e.g. "only provider_e runs out", "no paying customer loses money", "all 15 first/last-touch disagreements end in a Google search", "phone hits are charged 10 credits", "all three sources agree on city". If a rebuild on new data breaks a sentence, the flow fails instead of publishing a false statement.
+- **Every qualitative sentence has an assert**, e.g. "only provider_e goes over quota", "no paying customer loses money", "all 15 first/last-touch disagreements end in a Google search", "phone hits are charged 10 credits", "all three sources agree on city". If a rebuild on new data breaks a sentence, the flow fails instead of publishing a false statement.
 - **Alternative:** writing the answers by hand in the README. Rejected because numbers drift silently when the data or a model changes.
 
 ### D43. Chart rules (static PNGs for GitHub)
@@ -242,3 +243,16 @@ Problem numbers (P01…) refer to `docs/DATA_PROBLEMS.md`.
 
 ### D47. The evidence for the people fallback is a model, not a notebook result
 - `audit.audit_name_company_evidence` recomputes the city and title agreement figures used to justify the name + company rule. The final numbers (95.2% / 79.5% passing vs 100% / 78.5% known matches vs 12.6% / 6.4% proven different) differ slightly from my first exploration because the final work-email guard is more precise. The conclusion is unchanged.
+
+## Final review (before submission)
+
+### D48. What a full review caught and corrected
+I re-read every output as an evaluator would and recomputed five headline numbers straight from the staging tables, bypassing the marts. MRR at the end of October and November, provider_e's November calls, ws_014's share, LinkedIn's 17 of 17, and phone's -$393 on Scale all matched. The core results stood; these were the problems:
+- **Typed numbers in chart titles that contradicted the text.** The wait chart said 97% and 65% while the answer (and the data) said 98% and 66%. Every chart title is now computed from the same query results as the answers.
+- **An overstated claim.** "Retained customers tripled their usage" compared a partial first week with the single peak week. On whole months it is 1.9x (Sep -> Nov), now "nearly doubled", with an assert that keeps the wording honest.
+- **Circular evidence.** The trust table cited email / LinkedIn "agreement" between sources, but those are the match keys, so records of one person agree on them by construction. Trust for those fields now rests on coverage. City agreement is now cited only for pairs matched by email / LinkedIn, where city played no part (the fallback uses city as a guard, so its pairs are excluded).
+- **"Ran out" -> "went over quota".** provider_e kept serving calls past its quota, so the precise statement is that we exceeded what we bought.
+- **"No fix needed" for call timestamps past a run's finish (P17) was too glib.** A cross-check now shows calls run in parallel: large runs finish in about a third of their summed call latency. So call timestamps can't time a run, and the runs' own timestamps are the right measure. This is stated, with numbers, in the Q1 caveats.
+- **Words that didn't match the data.** "119 customers never got a result" (119 *runs*); "failed two invoices in a row" (the query counts failed invoices, not their order).
+- **Profiler "proposed fix" texts that described a different implementation.** These were the 15-minute stall threshold (60 minutes was built), jsonb storage (text was built), refunds booked in the refund month (the run's month was built), and Bengaluru -> Bangalore (the reverse was built). All are aligned with the code now.
+- **Portability.** `make verify` used `sha256sum`, which macOS doesn't have; hashing now runs inside the container. `make help` hid the hyphenated `check-problems` target.

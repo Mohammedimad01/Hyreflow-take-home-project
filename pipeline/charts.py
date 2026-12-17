@@ -112,7 +112,9 @@ def q1_queue_by_hour(A) -> str:
     ax.set_xlim(0, 23.5)
     ax.set_xticks(range(0, 24, 3), [f"{h:02d}:00" for h in range(0, 24, 3)])
     ax.set_ylabel("Median queue wait (seconds)")
-    frame(fig, ax, "Runs only queue on weekday mornings: median wait jumps from ~6 s to ~170 s",
+    seg = A["q1"]["segments"].set_index("segment")
+    frame(fig, ax, f"Runs only queue on weekday mornings: median queue goes from "
+          f"{seg.loc['All other times'].p50_queue:.0f} s to {seg.loc['Weekday 07-11 UTC'].p50_queue:.0f} s",
           "Median seconds from submit to pick-up by hour of submission (UTC). Executed, first-attempt runs; "
           "free repeats, re-queues and internal workspaces excluded.",
           "marts.fct_enrich_runs, 1 Sep - 30 Nov 2026")
@@ -144,7 +146,9 @@ def q1_wait_distribution(A) -> str:
     handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in colors]
     ax.legend(handles, [b[1] for b in buckets], ncol=5, loc="lower left", bbox_to_anchor=(0, 1.0),
               handlelength=1, columnspacing=1.2)
-    frame(fig, ax, "Off-peak, 97% of runs finish within 2 minutes; in the weekday rush, 65% take longer",
+    o, p = s.set_index("segment").loc["All other times"], s.set_index("segment").loc["Weekday 07-11 UTC"]
+    frame(fig, ax, f"Off-peak, {100 * (o.under_30s + o.s30_to_2m) / o.runs:.0f}% of runs finish within 2 minutes; "
+          f"in the weekday rush, {100 * (p.m2_to_10m + p.over_10m) / p.runs:.0f}% take longer",
           "Total wait (submit -> result) per executed run. Re-queued = a worker died and the run was retried. "
           "Free repeats and internal workspaces excluded.",
           "marts.fct_enrich_runs, 1 Sep - 30 Nov 2026", grid_axis="x")
@@ -166,7 +170,8 @@ def q2_quota_eaters(A) -> str:
     handles = [plt.Rectangle((0, 0), 1, 1, color=c) for c in (SLOT[0], SLOT[1], MUTED)]
     ax.legend(handles, ["largest customer", "internal / test workspace", "other customers"],
               loc="lower right")
-    frame(fig, ax, "One customer, Northpoint Recruiting, makes 44% of the calls that count against quota",
+    top = A["q2"]["eaters"].iloc[0]
+    frame(fig, ax, f"One customer, {top.workspace_name}, makes {top.pct:.0f}% of the calls that count against quota",
           "Top 10 workspaces by calls with our keys returning HTTP 200 (hit or miss), all providers, November 2026.",
           "marts.agg_quota_by_workspace", grid_axis="x")
     return save(fig, "q2_quota_eaters.png")
@@ -185,14 +190,15 @@ def q2_forecast(A) -> str:
     ax.text(101, -0.55, "monthly quota", fontsize=8.5, color=INK, va="bottom")
     e = d[d.provider == "provider_e"].iloc[0]
     ye = d.index[d.provider == "provider_e"][0]
-    ax.text(e.dec_pct_flat + 2, ye, f"{e.dec_pct_flat:.0f}% -> runs out {e.run_out_date_flat:%-d Dec}",
+    ax.text(e.dec_pct_flat + 2, ye, f"{e.dec_pct_flat:.0f}% -> over quota {e.run_out_date_flat:%-d Dec}",
             va="center", fontsize=8.5, color=INK)
     ax.set_yticks(range(len(d)), [f"{p}" + ("  (phone)" if p in ("provider_e", "provider_f") else "")
                                    for p in d.provider])
     ax.set_xlim(0, 140)
     ax.set_xticks([0, 25, 50, 75, 100, 125], ["0%", "25%", "50%", "75%", "100%", "125%"])
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=3, handlelength=1)
-    frame(fig, ax, "Only the phone provider runs out of quota: provider_e did on 27 Nov and will on 29 Dec",
+    frame(fig, ax, f"Only the phone provider goes over quota: provider_e did on {e.nov_quota_exceeded_on:%-d Nov} "
+          f"and will by {e.run_out_date_flat:%-d Dec}",
           "Quota-counting calls as % of the monthly quota. Pace = last 28 days' daily average x 31; "
           "trend = straight line through the last 8 weeks.",
           "marts.agg_quota_forecast", grid_axis="x")
@@ -243,7 +249,8 @@ def q3_top_cost(A) -> str:
     ax.xaxis.set_major_formatter(USD)
     ax.set_xlabel("USD, 1 Sep - 30 Nov 2026")
     ax.legend(loc="lower right")
-    frame(fig, ax, "Every paying customer covers its provider costs; the heaviest spend ~20% of revenue",
+    frame(fig, ax, f"Every paying customer covers its provider costs; the heaviest spends "
+          f"{d.cost_pct_of_revenue.max():.0f}% of revenue on them",
           "The 10 paying customers with the highest provider cost: revenue (subscription as earned + usage credits) "
           "vs provider fees.",
           "marts.fct_workspace_monthly", grid_axis="x")
@@ -269,7 +276,8 @@ def q4_mrr(A) -> str:
     ax.set_ylim(0, d.mrr.max() * 1.25)
     ax.set_ylabel("MRR at month end (USD)")
     ax.yaxis.set_major_formatter(USD_K)
-    frame(fig, ax, "MRR grew every month to $13.9k in October, then fell 32% in November",
+    pk, last = d.mrr.max(), d.mrr.iloc[-1]
+    frame(fig, ax, f"MRR grew every month to ${pk / 1000:.1f}k in October, then fell {(pk - last) / pk:.0%} in November",
           "Monthly recurring revenue at the last instant of each month: active subscriptions, annual plans / 12. "
           "Usage credits not included.",
           "marts.agg_mrr_movements")
@@ -294,7 +302,9 @@ def q4_weekly_runs(A) -> str:
     ax.xaxis.set_major_formatter(matplotlib.dates.DateFormatter("%-d %b"))
     ax.set_ylabel("Executed runs per week")
     ax.set_ylim(0, None)
-    frame(fig, ax, "Retained customers' usage tripled; those who left had stopped growing, then left at once",
+    ret = A["q4"]["retained"]
+    frame(fig, ax, f"Customers who stayed grew their usage {ret['runs_nov'] / ret['runs_sep']:.1f}x (Sep to Nov); "
+          "those who left had flat usage, then left at once",
           "Executed enrichment runs per week (free repeats excluded) by where the workspace stands on 30 Nov. "
           "First week starts 1 Sep.",
           "marts.fct_enrich_runs, marts.dim_workspaces")
@@ -312,7 +322,8 @@ def q5_overlap(A) -> str:
     ax.set_yticks(range(len(d)), d.found_in)
     ax.set_xlim(0, d.people.max() * 1.15)
     ax.set_xlabel("Unique people")
-    frame(fig, ax, f"{t['records']:,} records are {t['people']:,} unique people; 1,337 are only in one source",
+    frame(fig, ax, f"{t['records']:,} records are {t['people']:,} unique people; "
+          f"{A['q5']['only_here'].people_only_in_this_source.sum():,} are only in one source",
           "Unique people by the sources they were found in, after the merge (email, LinkedIn, guarded name + company).",
           "marts.dim_people", grid_axis="x")
     return save(fig, "q5_overlap.png")
@@ -360,7 +371,9 @@ def q6_channels(A) -> str:
     ax.xaxis.set_major_locator(matplotlib.ticker.MaxNLocator(integer=True))
     ax.set_xlabel("Customer workspaces (first touch)")
     ax.legend(loc="lower right")
-    frame(fig, ax, "LinkedIn ads bring customers who pay (17 of 17); Meta brings sign-ups who don't (2 of 13)",
+    li, me = d.set_index("channel").loc["linkedin_ads"], d.set_index("channel").loc["meta_ads"]
+    frame(fig, ax, f"LinkedIn ads bring customers who pay ({li.paying_customers} of {li.signups}); "
+          f"Meta brings sign-ups who don't ({me.paying_customers} of {me.signups})",
           "Signups and paying customers by the channel that first brought them. Internal workspaces excluded.",
           "marts.agg_marketing_channels (first touch)", grid_axis="x")
     return save(fig, "q6_channels.png")
@@ -383,7 +396,9 @@ def q6_cac(A) -> str:
     ax.xaxis.set_major_formatter(USD_K)
     ax.set_xlabel("Ad spend per paying customer (CAC), USD, Jun - Nov 2026")
     ax.legend(loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, handlelength=1)
-    frame(fig, ax, "A paying customer costs $1.4k via LinkedIn, $2.7k via Google, $4.3k via Meta",
+    ft = d[d.attribution_model == "first_touch"].set_index("channel").cac_usd
+    frame(fig, ax, f"A paying customer costs ${ft['linkedin_ads'] / 1000:.1f}k via LinkedIn, "
+          f"${ft['google_ads'] / 1000:.1f}k via Google, ${ft['meta_ads'] / 1000:.1f}k via Meta",
           "Spend (AED converted at the peg) / customers who paid at least one invoice. Last touch shown to show "
           "how much the model matters.",
           "marts.agg_marketing_channels", grid_axis="x")
@@ -410,7 +425,9 @@ def q7_movements(A) -> str:
     ax.set_ylabel("MRR change in the month (USD)")
     ax.set_ylim(-5600, 5600)
     ax.legend(loc="lower left")
-    frame(fig, ax, "No customer cancelled until November; then 16 did, taking $4.8k of MRR",
+    nov = d.iloc[-1]
+    frame(fig, ax, f"No customer cancelled until November; then {int(nov.churned_workspaces)} did, "
+          f"taking ${-nov.churned_mrr_usd / 1000:.1f}k of MRR",
           "MRR movements by month: new customers, upgrades and cancellations. No contractions or reactivations "
           "occurred.",
           "marts.agg_mrr_movements")
@@ -438,7 +455,10 @@ def q7_leaks(A) -> str:
     ax.set_xlim(0, d.amount_usd.max() * 1.4)
     ax.xaxis.set_major_formatter(USD)
     ax.set_xlabel("USD, Jun - Nov 2026 (usage-based items Sep - Nov)")
-    frame(fig, ax, "Biggest leak: unpaid invoices. 5 customers still have access after failed payments",
+    top = d.iloc[-1]
+    assert top.leak_type == "unpaid_invoice_active_sub"
+    frame(fig, ax, f"Biggest leak: unpaid invoices. {int(top.workspaces)} customers still have access after failed "
+          "payments",
           "Revenue we are owed but not collecting, or costs we carry with nothing in return. Churned MRR is shown "
           "separately in the MRR bridge.",
           "marts.fct_revenue_leaks", grid_axis="x")

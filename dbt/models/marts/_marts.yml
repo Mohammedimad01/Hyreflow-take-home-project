@@ -134,6 +134,10 @@ models:
       - unique_combination_of_columns: {arguments: {combination_of_columns: [channel, month]}}
 
   - name: agg_people_sources
-    description: One row per people source and field. Coverage, agreement with the other sources, freshness.
+    description: >
+      One row per people source and field. Coverage, agreement with the other sources, freshness.
+      Agreement on work_email and linkedin is NOT evidence of quality: those are the keys records are
+      matched on, so records of one person agree on them by construction. Agreement is meaningful for
+      title, company and city, which are not match keys.
     data_tests:
       - unique_combination_of_columns: {arguments: {combination_of_columns: [source, field]}}

@@ -133,7 +133,7 @@ Source records:
 
 ### 5. CRM name typed as 'LAST, First'
 
-**Why it is tricky:** First name empty and `last_name` = 'SURNAME, First' (61 CRM rows).
+**Why it is tricky:** First name empty and `last_name` = 'SURNAME, First' (problem P41).
 
 Source records:
 
@@ -159,7 +159,7 @@ Source records:
 | crm | c_000004 | José Khan | jose.khan@northwind.example |  |  | Northwind | London | 2026-09-11 | p_f1a27951bbd05e90 |
 | scraped | s_000004 | José Khan |  | jose-khan-zz253tbyy | Marketing Manager | Northwind | London | 2026-10-18 | p_f1a27951bbd05e90 |
 
-**Result:** Linked (guarded fallback, rule D29). 112 people exist only because of this rule.
+**Result:** Linked (guarded fallback, rule D29). Every CRM + scraped person in the overlap table exists only because of this rule.
 
 | person_id | full_name | primary_email | personal_email | linkedin_slug | title | company | city | phone | source_records |
 |---|---|---|---|---|---|---|---|---|---|
@@ -219,7 +219,7 @@ Source records:
 | crm | c_000122 | Sara Khan | sarakhan15@gmail.example |  | Product Manager | Cedarline | Riyadh | 2026-10-11 | p_992e9697e4623f4b |
 | crm | c_000123 | Sara Khan | sarakhan15@gmail.example |  | Product Manager | Cedarline | Riyadh | 2026-10-16 | p_992e9697e4623f4b |
 
-**Result:** Kept apart (6 candidate pairs blocked this way).
+**Result:** Kept apart (see the verdict table above for how many pairs this guard blocked).
 
 | person_id | full_name | primary_email | personal_email | linkedin_slug | title | company | city | phone | source_records |
 |---|---|---|---|---|---|---|---|---|---|

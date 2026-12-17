@@ -6,9 +6,9 @@ byte-identical results.
 
 <!-- BEGIN GENERATED: tldr -->
 - **Speed:** fine most of the time (median 22 s), slow on weekdays 07-11 UTC (median 3.2 min), and that is worker capacity, not the providers.
-- **Quota:** Northpoint Recruiting makes 44% of quota-counting calls. Only the phone provider (provider_e) runs out: it did on 27 Nov and will on 29 Dec at November's pace.
+- **Quota:** Northpoint Recruiting makes 44% of quota-counting calls. Only the phone provider (provider_e) goes over quota: it did on 27 Nov and will by 29 Dec at November's pace.
 - **Margin:** no paying customer loses money, but phone enrichment is priced below cost ($393 lost on Scale since launch).
-- **Growth:** MRR rose every month to $13,879 in October, then fell to $9,467 when 16 customers cancelled within 12 days; usage kept growing.
+- **Growth:** MRR rose every month to $13,879 in October, then fell to $9,467 when 16 customers cancelled within 12 days; the customers who stayed nearly doubled their usage.
 - **People:** 4,966 records are 2,907 unique people. Trust scraped for LinkedIn and current job, vendor for email, CRM for phone.
 - **Marketing:** LinkedIn ads bring customers who pay (17 of 17, $1,370 each); Meta brings sign-ups who don't (2 of 13).
 - **Leaks:** $1,292 of failed payments from 5 customers who still have access; cancelled customers keep their paid plan in the app.
@@ -153,7 +153,7 @@ otherwise.
 | P14 | call cost in cents in newer files | 153,008 | divided by 100 | `dbt/models/staging/stg_provider_calls.sql` |
 | P15 | duplicate call lines | 2,159 | deduplicated on `call_id` (copies proven identical; ledger agrees) | `dbt/models/staging/stg_provider_calls.sql` |
 | P16 | call outcome null on errors (new schema) | 8,078 | set to `error` | `dbt/models/staging/stg_provider_calls.sql` |
-| P17 | call timestamps run past the run's finish | 143,278 | not a defect: durations come from runs (documented) | no fix needed: durations come from enrich_runs (documented) |
+| P17 | call timestamps run past the run's finish | 143,278 | calls run in parallel, so call timestamps can't time a run: durations come from runs (cross-check in Q1) | no data fix: calls run in parallel, so durations come from enrich_runs (`pipeline/analysis.py` cross-check) |
 | P18 | credits reserved and never charged or released | 96 (2161 credits held) | flagged as open reservations, never revenue | `dbt/models/intermediate/int_run_credits.sql` |
 | P19 | ledger over-charges, all on 2026-11-03 | 32 (105 credits over-charged, 104 still owed back) | billable credits capped at what the calls earned; amount owed back tracked | `dbt/models/intermediate/int_run_credits.sql` |
 | P20 | refunds booked days after the charge | 109 | net credits = charged - refunded | `dbt/models/intermediate/int_run_credits.sql` |
@@ -240,8 +240,8 @@ sentence the data no longer supports.
 ### 1. "Customers say enrichment is slow. Is it?"
 
 **Mostly no, but at one predictable time yes, and the cause is worker capacity, not the providers.**
-Outside weekday mornings the median enrichment takes **22 s** from submit to result and
-**98%** finish within 2 minutes. On **weekdays 07:00-11:00 UTC**, which is
+Outside weekday mornings (and leaving aside runs whose worker died, below) the median enrichment takes
+**22 s** from submit to result and **98%** finish within 2 minutes. On **weekdays 07:00-11:00 UTC**, which is
 **31%** of all runs, the median wait is **3.2 min** and
 **66%** take longer than 2 minutes. Almost all of that is queueing for a worker: the
 median queue is **170 s vs 6 s**, while processing takes the same
@@ -258,8 +258,8 @@ their worker and waited a median **26 min**, and **119 runs never finished**.
 **What to do**
 - Add workers (or autoscale on queue depth) for weekdays 06:45-11:00 UTC. Alert when p90 queue wait goes over 60 s.
 - Detect dead workers faster: each re-queue currently costs a median 21 minutes.
-- Sweep runs whose heartbeat has stopped: 119 customers never got a result, and their reserved
-  credits are still held (see Q7).
+- Sweep runs whose heartbeat has stopped: 119 runs never returned a result, and those on our keys
+  still hold the credits reserved for them (see Q7).
 - Processing time is creeping up: the median went 12.1 s (Sep) ->
   14.9 s (Nov). Runs that request phone take ~27 s
   (phone providers are slower) and have been possible since 15 Oct.
@@ -270,26 +270,30 @@ never-finished runs are reported separately.
 
 **Caveats.** 1,273 free repeats are excluded: they are answered from cache in ~1 s
 and would make us look faster. 117 runs start up to 5 s before they
-were created (clock skew between hosts); their queue time is clamped to 0. The data has no worker counts, so "capacity" is inferred from wait time rising while processing
-time and demand barely change.
+were created (clock skew between hosts); their queue time is clamped to 0. The data has no worker counts, so "capacity"
+is inferred from wait time rising while processing time and demand barely change. Processing time comes from the
+runs' own timestamps (median 13 s). Laying each run's provider calls end to end would give
+22 s, but runs of 30+ rows finish in a median 33% of their
+summed call time, so calls run in parallel and call timestamps can't measure duration. Either way, processing is small
+next to the weekday-morning queue.
 
 ### 2. "Who is eating our provider quota, and are we going to run out?"
 
-**One customer eats the quota, and only the phone provider runs out.** **Northpoint Recruiting (ws_014)**
+**One customer eats the quota, and only the phone provider goes over it.** **Northpoint Recruiting (ws_014)**
 made **43.7%** of all calls that count against quota in November (31,157 calls; the next
 largest customer made 7.0%). Its calls grew from 6,342
 in September to 31,157 in November. Internal and test workspaces burn another
-**8.2%**. The phone provider **provider_e** already **ran out on
-27 Nov** (106% of its 4,600-call
-quota). At November's pace it will use **107% in December and run out on
-29 Dec**. Every other provider stays at or below **56%**
+**8.2%**. The phone provider **provider_e** already **went over its
+4,600-call quota on 27 Nov** and ended November at
+106% (calls kept being served: everything past the quota is beyond what we bought). At November's pace it
+will use **107% in December, passing the quota on 29 Dec**. Every other provider stays at or below **56%**
 on either projection. The biggest provider_e user is Primeharbor Staffing (25% of phone calls).
 
 ![Share of quota-counting calls by workspace, November](docs/charts/q2_quota_eaters.png)
 
 ![November actual and December projected quota use by provider](docs/charts/q2_forecast.png)
 
-| provider | monthly quota | Nov calls | Nov % of quota | Dec at Nov pace | Dec on trend | runs out (pace) |
+| provider | monthly quota | Nov calls | Nov % of quota | Dec at Nov pace | Dec on trend | over quota on (pace) |
 |---|---|---|---|---|---|---|
 | provider_a | 35,000 | 16,283 | 46.5% | 48% | 56% | - |
 | provider_b | 17,100 | 7,397 | 43.3% | 44% | 52% | - |
@@ -311,7 +315,7 @@ days' daily average x 31 (exactly 4 weeks, so weekends are weighted correctly); 
 through the last 8 weeks of daily calls (or since launch for phone). Marts: `agg_quota_daily`,
 `agg_quota_by_workspace`, `agg_quota_forecast`.
 
-**Caveats.** Phone launched on 15 Oct, so provider_e has 6.5 weeks of history. Its trend line is pulled down by
+**Caveats.** Phone launched on 15 Oct, so provider_e has 6.7 weeks of history. Its trend line is pulled down by
 the launch spike, which is why the two methods disagree (107% vs 74%).
 November's pace is the safer basis for buying quota. provider_c's counted calls dropped because 429s don't count;
 if the rate limit is lifted, its usage returns to its earlier level, still far under quota.
@@ -350,19 +354,21 @@ to `fct_enrich_runs`. Usage data covers Sep - Nov 2026.
 
 **Caveats.** Provider fees are the only cost in the data (no hosting, support or salaries), so this is a contribution
 margin. Invoices contain only subscription fees: I assume usage credits are billed and collected at the plan price.
-Over-charged credits (2026-11-03 bug) are not counted as revenue; refunds are subtracted.
+Over-charged credits (2026-11-03 bug) are not counted as revenue; refunds are
+subtracted.
 
 ### 4. "Are we growing? I need something for investors."
 
-**Usage is growing; revenue fell in November, and investors will see that, so explain it first.**
+**Usage held up; revenue fell in November, and investors will see that, so explain it first.**
 MRR grew every month from $2,010 (June) to **$13,879 in October**
 ($166,546 ARR, 39 paying customers). It then fell
 **32% to $9,467** in November, when **16 customers cancelled between
 6 and 17 Nov**. There had been zero cancellations since the first subscription
 started on 4 June.
 Usage did not fall: executed enrichment runs grew 46%
-from September (1,970) to November (2,878). The customers
-who stayed **tripled** their weekly usage (198 -> 738 runs at peak).
+from September (1,970) to November (2,878), and held level from
+October to November despite losing 16 customers, because the customers who stayed **nearly doubled**
+their usage (1,331 runs in September -> 2,579 in November, 1.9x).
 
 ![MRR at month end, June to November](docs/charts/q4_mrr.png)
 
@@ -378,7 +384,7 @@ who stayed **tripled** their weekly usage (198 -> 738 runs at peak).
 | 2026-11 | 7 | $9,467 | 26 | 2,878 | 60 |
 
 **The investor story, honestly told:** strong product pull (usage up 46%
-in two months, retained customers tripling), 39 paying customers at the October peak, and a
+in two months, retained customers' usage up 1.9x), 39 paying customers at the October peak, and a
 one-off churn event in November that must be explained before raising. The churned customers' usage was flat
 (137-164 runs a week from
 September to early November) and then stopped within a single week: an event, not slow disengagement.
@@ -405,15 +411,17 @@ before September is not in the data.
 don't have. The vendor file also contains 47 duplicate records and
 the CRM 36.
 
-**Trust each source for what it is good at:**
+**Trust each source for what it is good at.** (Email and LinkedIn are the keys records are matched on, so sources
+"agreeing" on them proves nothing; for those fields, trust rests on coverage. Title, company and city are not match keys,
+so agreement and recency are real evidence there.)
 
 | field | trust | why |
 |---|---|---|
-| LinkedIn | **scraped** | it is the profile itself (100% filled); vendor agrees 100% where both exist, but 7% of vendor records have none |
-| Work email | **vendor**, then CRM | vendor has one on every record (100%); the two agree 99% of the time |
+| LinkedIn | **scraped** | it is the profile itself (100% filled); 7% of vendor records have none |
+| Work email | **vendor**, then CRM | vendor has one on every record (100%), CRM on 83%; prefer one at the person's current company (vendor's can be an old employer's) |
 | Phone | **CRM** | the only source with phones (59% of contacts; vendor and scraped have none) |
 | Title, company | **scraped**, else the most recent record | when sources disagree on company, scraped is the newer record 66% of the time and vendor only 3%; vendor is the stalest source (median record from 10 Aug) |
-| City | any | all three agree 100% after normalising (Munich/München, Bengaluru/Bangalore, ...) |
+| City | any | after normalising (Munich/München, Bengaluru/Bangalore, ...), records matched by email or LinkedIn agree on city 100% of the time (2,177 pairs; city played no part in those matches) |
 
 ![Unique people by the sources they were found in](docs/charts/q5_overlap.png)
 
@@ -442,7 +450,7 @@ rule is in `docs/DECISIONS.md` D29); the rule can be switched off with one dbt v
 signups, 41 have paid at least one invoice. By the channel that first brought them:
 
 - **LinkedIn ads:** 17 signups, **all 17 paid**, 11 still paying ($5,439 MRR).
-  **$1,370** of ad spend per paying customer, paid back in **2.8 months**.
+  **$1,370** of ad spend per paying customer, recovered from their subscription revenue in **2.8 months**.
 - **Google ads:** 15 signups, 7 paid. **$2,670** per paying customer, 9.5-month payback.
 - **Meta ads:** 13 signups, only **2 paid and none still pay**. **$4,330** per paying
   customer that never pays back.
@@ -478,7 +486,8 @@ are shown so the effect of the choice is visible.
 
 **Method.** `marts.agg_marketing_channels`. Channel = UTM campaign, else source, else referrer, else direct (source,
 medium and campaign spellings normalised in staging). "Paying" = paid at least one invoice (cash received). CAC = all Jun - Nov
-spend on the channel's campaigns / its paying customers. Payback = CAC / average current MRR of its paying customers.
+spend on the channel's campaigns / its paying customers. Payback = CAC / average current MRR of its paying customers (revenue, not margin; provider costs are small next to
+subscription revenue, see Q3).
 
 **Caveats.** Small numbers (70 signups), so these are directions, not precise estimates. CAC uses ad spend only (no
 salaries or content costs). Spend and signups are matched over the whole period, not lagged.
@@ -492,7 +501,7 @@ cancellations removed **$4,826** in one month. The leaks:
 
 1. **Failed payments, customer still active: $1,292** across
    5 customers ($845 of current MRR is not being collected).
-   3 of them have failed two invoices in a row and still have full access.
+   3 of them have two failed invoices and still have full access.
 2. **Failed payments never recovered: $848** on subscriptions that later ended.
 3. **Access is not revoked on cancellation.** All 16 cancelled customers still show their paid plan
    in the app. 4 of them ran 51 more enrichments after cancelling ($26 of
@@ -566,7 +575,7 @@ show subscriptions). Void invoices (3 duplicate re-issues) are excluded everywhe
 
 Kinds of test: primary keys (`unique`, `not_null`); allowed values for every status / type column; `relationships`
 between every fact and its dimension; and singular tests that prove each fix against the data. Examples: the free-repeat
-rule matches the runs that made no calls; every reservation is settled; duplicate call lines are identical copies; no
+rule matches the runs that made no calls; every credit reservation is settled unless its run stalled; duplicate call lines are identical copies; no
 subscriptions overlap; the MRR bridge balances; quota calls, provider cost, credit revenue, ad spend and MRR reconcile
 between marts and sources; every people record is mapped exactly once; no person is over-merged.
 

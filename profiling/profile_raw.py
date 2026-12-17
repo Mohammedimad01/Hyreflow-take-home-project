@@ -233,7 +233,7 @@ def find_problems(raw: Path) -> tuple[list[dict], list[dict], dict]:
         "Runs that never finished: status `running`, `finished_at` empty, and the worker's last heartbeat is long gone "
         "(dead worker that was never re-queued)",
         len(stuck),
-        "Classify as `stalled` (heartbeat older than the 15-minute re-queue window at the end of the data). "
+        "Classify as `stalled` (no finish, and the worker silent for over an hour at the end of the data). "
         "Exclude from duration percentiles, count as failed deliveries in reliability metrics.",
         f"heartbeat age at end of data: min {hb_age_h.min():.1f} h, median {hb_age_h.median():.0f} h")
 
@@ -294,8 +294,8 @@ def find_problems(raw: Path) -> tuple[list[dict], list[dict], dict]:
         "credits, cost_usd`; from then on `call_id, run_id, workspace_id, called_at (ISO), latency_ms, http_status, "
         "outcome, key_type, credits_charged, vendor_cost_cents`",
         f"{v1n + v2n:,} ({v1n:,} v1 + {v2n:,} v2)",
-        "Loader stores each line as raw jsonb; staging coalesces both shapes into one set of columns "
-        "(epoch ms → timestamptz, cents → USD).")
+        "Loader stores each line verbatim as text; staging parses it and coalesces both shapes into one set of "
+        "columns (epoch ms → timestamptz, cents → USD).")
     add("provider_calls", "provider_calls/*.jsonl (v1)",
         "Provider names upper case (`PROVIDER_C`) vs lower case in quotas and v2 calls",
         int((calls_all.provider_raw != calls_all.provider).sum()), "lower-case.")
@@ -325,7 +325,9 @@ def find_problems(raw: Path) -> tuple[list[dict], list[dict], dict]:
         "Call timestamps run past the run's `finished_at` (calls are sequential from started_at, each starting when "
         "the previous returns; finished_at is sometimes stamped before the last call returns)",
         int((late.called_at > late.finished_at).sum()),
-        "No fix needed: run duration comes from enrich_runs timestamps, never from call timestamps. Documented.")
+        "No data fix: large runs finish well inside their summed call latency, so calls run in parallel and call "
+        "timestamps (laid end to end) cannot measure duration. Run durations come from enrich_runs timestamps; "
+        "the cross-check is shown in the Q1 caveats.")
 
     # ---------------- ledger
     p = led_t.pivot_table(index="run_id", columns="kind", values="credits_n", aggfunc="sum", fill_value=0)
@@ -351,7 +353,7 @@ def find_problems(raw: Path) -> tuple[list[dict], list[dict], dict]:
     add("credit_ledger", "credit_ledger.csv",
         "Refund entries arrive days after the charge (not a defect, but net revenue must subtract them)",
         len(refunds),
-        "Net credits = charge − refund, booked in the month of the refund.",
+        "Net credits = charge − refund, attributed to the run (and its month).",
         f"{int((ratio == 1).sum())} full refunds, {int((ratio < 1).sum())} partial; {int(refunds.credits_n.sum()):,} credits")
 
     # ---------------- product events
@@ -484,7 +486,7 @@ def find_problems(raw: Path) -> tuple[list[dict], list[dict], dict]:
     add("people", "people/* (all three)",
         "City variants: " + fmt_counts(cities, 40),
         int((~cities.isin(canon_cities)).sum()),
-        "Strip ' Area' and country suffixes; München → Munich, Bengaluru → Bangalore, dubai → Dubai.")
+        "Strip ' Area' and country suffixes; München → Munich, Bangalore → Bengaluru, dubai → Dubai (seed city_aliases).")
     hl_title_only = int((~scr.headline.str.contains(r" at | @ | \| ")).sum())
     add("people", "people/scraped_profiles.csv",
         "Scraped profiles have no company or title column: headline is 'Title at|@|\\| Company' or just a title",
@@ -512,7 +514,8 @@ def find_problems(raw: Path) -> tuple[list[dict], list[dict], dict]:
         "Different people share the same name *and* company, so name (+ company) is not a safe match key",
         f"{int((nslug >= 2).sum())} name+company keys with ≥2 distinct LinkedIn slugs; "
         f"{int((nem >= 2).sum())} CRM name+company keys with ≥2 distinct emails",
-        "Match on email and LinkedIn slug only; name + company only as a guarded fallback (decided in Stage 4).",
+        "Match on email and LinkedIn slug; name + company only as a guarded fallback (exactly two clusters share it, "
+        "no two LinkedIn profiles, no two work emails at the company, cities agree).",
         "e.g. 'Aisha Fischer @ Cedarline' has slugs aisha-fischer-zzv9erkfp and aisha-fischer-zzxbgcqgy")
 
     # ---------------- findings that change the answers (not data errors)

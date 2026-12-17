@@ -43,7 +43,7 @@ problems (problem_id, rows_affected, detail, fixed_in) as (
     union all select 'P15', (select count(*) from calls_raw) - (select count(*) from {{ ref('stg_provider_calls') }}), null, '{{ S }}stg_provider_calls.sql'
     union all select 'P16', (select count(*) from calls_raw where not j ? 'id' and j -> 'outcome' = 'null'::jsonb), null, '{{ S }}stg_provider_calls.sql'
     union all select 'P17', (select count(*) from {{ ref('stg_provider_calls') }} c join srun r using (run_id) where c.called_at > r.finished_at),
-                     null, 'no fix needed: durations come from enrich_runs (documented)'
+                     null, 'no data fix: calls run in parallel, so durations come from enrich_runs (pipeline/analysis.py cross-check)'
     union all select 'P18', (select count(*) from {{ ref('int_run_credits') }} where has_open_reservation),
                      (select sum(credits_reserved) || ' credits held' from {{ ref('int_run_credits') }} where has_open_reservation),
                      '{{ I }}int_run_credits.sql'

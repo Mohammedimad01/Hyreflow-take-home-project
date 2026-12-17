@@ -75,7 +75,7 @@ EXAMPLES = [
     ),
     (
         "CRM name typed as 'LAST, First'",
-        "First name empty and `last_name` = 'SURNAME, First' (61 CRM rows).",
+        "First name empty and `last_name` = 'SURNAME, First' (problem P41).",
         """select c.person_id from raw.crm_contacts r
            join intermediate.int_people__clusters c on c.record_key = 'crm:' || r.id
            join marts.dim_people d using (person_id)
@@ -91,7 +91,7 @@ EXAMPLES = [
            join marts.dim_people d using (person_id)
            where k.is_linked and k.cluster_a like 'crm:%%' and k.cluster_b like 'scraped:%%' and d.source_records = 2
            order by k.cluster_a limit 1""",
-        "Linked (guarded fallback, rule D29). 112 people exist only because of this rule.",
+        "Linked (guarded fallback, rule D29). Every CRM + scraped person in the overlap table exists only because of this rule.",
     ),
     (
         "Same name, same company, different people",
@@ -123,7 +123,7 @@ EXAMPLES = [
              and k.cluster_a = (select min(cluster_a) from intermediate.int_people__name_company_candidates
                                 where verdict = 'blocked: cities contradict')
            group by c.person_id order by c.person_id""",
-        "Kept apart (6 candidate pairs blocked this way).",
+        "Kept apart (see the verdict table above for how many pairs this guard blocked).",
     ),
     (
         "Two CRM contacts of one person: work email and personal email",
