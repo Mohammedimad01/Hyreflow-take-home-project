@@ -22,7 +22,7 @@ Row count and MD5 of the table's rows rendered as text and sorted (`pipeline/fin
 
 | table | rows | checksum |
 |---|---|---|
-| `audit.audit_data_problems` | 46 | `54cb54f2cde2b4beaea511669b3c6ab1` |
+| `audit.audit_data_problems` | 46 | `faa134e95c139ac0e3c820eb93cc47ff` |
 | `audit.audit_name_company_evidence` | 3 | `4aa13a936453ee4adb2b674e4a017718` |
 | `audit.audit_raw_load` | 106 | `3687530ed5a9658cdbc2e568d9acaf11` |
 | `intermediate.int_months` | 7 | `531a1c7ef84e8d7a10e45642f83e8667` |
@@ -97,17 +97,17 @@ Row count and MD5 of the table's rows rendered as text and sorted (`pipeline/fin
 
 | file | sha256 |
 |---|---|
-| `README.md` | `768b9f76ab2494aa...` |
-| `docs/ANSWERS.md` | `e668d429e2b21396...` |
-| `docs/PEOPLE_MERGE.md` | `f74d6c3c94637b8d...` |
-| `docs/charts/q1_queue_by_hour.png` | `3d9b882c49801d2d...` |
-| `docs/charts/q1_wait_distribution.png` | `6326e3b0204453df...` |
-| `docs/charts/q2_forecast.png` | `0ac14bafabe9911d...` |
+| `README.md` | `8c5252630cb02745...` |
+| `docs/ANSWERS.md` | `15b384587fbc6470...` |
+| `docs/PEOPLE_MERGE.md` | `2b298d13fee39702...` |
+| `docs/charts/q1_queue_by_hour.png` | `2b1b00b437babfb5...` |
+| `docs/charts/q1_wait_distribution.png` | `9e950bd2bbe82c1b...` |
+| `docs/charts/q2_forecast.png` | `0aad9b72c3e42462...` |
 | `docs/charts/q2_quota_eaters.png` | `520de4e73a500fa8...` |
 | `docs/charts/q3_margin_by_plan_field.png` | `25205a7adc0a9a6e...` |
-| `docs/charts/q3_top_cost.png` | `97c3cc21f3e9be52...` |
+| `docs/charts/q3_top_cost.png` | `7a3febfd8b7a6dd8...` |
 | `docs/charts/q4_mrr.png` | `64f693b94942347b...` |
-| `docs/charts/q4_weekly_runs.png` | `2fa0d0af5c0f60b2...` |
+| `docs/charts/q4_weekly_runs.png` | `0346b90d5001e24e...` |
 | `docs/charts/q5_fill.png` | `24a94f2646a8f593...` |
 | `docs/charts/q5_overlap.png` | `0366a0cb679a9844...` |
 | `docs/charts/q6_cac.png` | `06eb8a2c75de5252...` |
